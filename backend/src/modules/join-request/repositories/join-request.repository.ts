@@ -36,7 +36,7 @@ class JoinRequestRepository {
       business: businessId,
       status: "PENDING",
     })
-      .populate("user")
+      .populate("user", "firstName lastName email mobile profilePicture")
       .sort({ createdAt: -1 })
       .exec();
   }

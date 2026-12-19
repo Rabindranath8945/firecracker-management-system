@@ -4,6 +4,7 @@ import type { ApiResponse } from "@/types/api.types";
 
 import type {
   Business,
+  BusinessSearchResult,
   CreateBusinessRequest,
   UpdateBusinessRequest,
 } from "../types/business.types";
@@ -26,9 +27,9 @@ export const businessApi = {
   },
 
   search(query: string) {
-    return api.get<ApiResponse<Business[]>>("/business/search", {
+    return api.get<ApiResponse<BusinessSearchResult[]>>("/business/search", {
       params: {
-        query,
+        query: query.trim(),
       },
     });
   },

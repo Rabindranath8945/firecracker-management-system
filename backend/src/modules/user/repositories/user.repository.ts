@@ -201,13 +201,19 @@ class UserRepository {
     userId: string,
     businessId: string,
   ): Promise<IUser | null> {
-    return User.findByIdAndUpdate(
-      userId,
+    return User.findOneAndUpdate(
       {
-        currentBusiness: businessId,
+        _id: userId,
+        isActive: true,
+        status: "ACTIVE",
       },
       {
-        new: true,
+        $set: {
+          currentBusiness: businessId,
+        },
+      },
+      {
+        returnDocument: "after",
         runValidators: true,
       },
     ).exec();

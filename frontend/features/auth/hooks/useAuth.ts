@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 
 import authService from "../services/auth.service";
-import bootstrapService from "../services/bootstrap.service";
 import { useAuthStore } from "../store/auth.store";
 
 export function useAuth() {
@@ -21,43 +20,17 @@ export function useAuth() {
 
       const result = await authService.googleLogin(credential);
 
-      /* ---------------------------------------------------------------------- */
-      /*                           Save Authentication                          */
-      /* ---------------------------------------------------------------------- */
-
       store.setUser(result.user);
 
       store.setAccessToken(result.accessToken);
 
       store.setRefreshToken(result.refreshToken);
 
-      /* ---------------------------------------------------------------------- */
-      /*                           Bootstrap App                                */
-      /* ---------------------------------------------------------------------- */
+      /* Let the splash bootstrap handle workspace initialization */
 
-      const next = await bootstrapService.initialize();
-
-      switch (next.type) {
-        case "ONBOARDING":
-          router.replace("/onboarding?step=business");
-          return;
-
-        case "SELECT_BUSINESS":
-          router.replace("/business/select");
-          return;
-
-        case "DASHBOARD":
-          router.replace("/dashboard");
-          return;
-
-        default:
-          router.replace("/dashboard");
-          return;
-      }
+      router.replace("/");
     } catch (error) {
       console.error("Google login failed:", error);
-
-      store.logout();
 
       throw error;
     } finally {

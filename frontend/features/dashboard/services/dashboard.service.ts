@@ -1,12 +1,112 @@
+"use client";
+
+import axios from "axios";
+
+import { Capacitor } from "@capacitor/core";
+
 import { dashboardApi } from "../api/dashboard.api";
+
+import businessService from "@/features/business/services/business.service";
+
+import { useAuthStore } from "@/features/auth/store/auth.store";
+
+import { saveLocalDashboard } from "@/libs/offline/store/offline.dashboard-cache";
+
+import {
+  saveOfflineSession,
+  clearOfflineSession,
+} from "@/features/auth/store/offline-session.store";
+
+import { saveVerifiedWorkspace } from "@/libs/offline/store/offline.session";
+
+import { getOfflineDashboard } from "@/libs/offline/store/offline.dashboard";
 
 import type { DashboardSummary } from "../types/dashboard.type";
 
 class DashboardService {
-  async getDashboard(): Promise<DashboardSummary> {
-    const response = await dashboardApi.getDashboard();
+  /* ---------------------------------------------------------------------- */
+  /* Online Dashboard                                                       */
+  /* ---------------------------------------------------------------------- */
 
-    return response.data.data;
+  async getDashboard(): Promise<DashboardSummary> {
+    const user = useAuthStore.getState().user;
+
+    try {
+      const response = await dashboardApi.getDashboard();
+
+      const dashboard = response.data.data;
+
+      /* ------------------------------------------------------------------ */
+      /* Persist Verified Workspace                                         */
+      /* ------------------------------------------------------------------ */
+
+      if (user?.currentBusiness) {
+        try {
+          const business = await businessService.getCurrent();
+
+          const currentUser = useAuthStore.getState().user;
+
+          if (
+            business &&
+            currentUser?.id === user.id &&
+            currentUser.currentBusiness === business.id &&
+            dashboard.business.businessId === business.businessId &&
+            business.isActive &&
+            business.status === "ACTIVE"
+          ) {
+            /* Save verified dashboard snapshot */
+
+            await saveOfflineSession(currentUser, dashboard, business.id);
+
+            /* Save identity into native SQLite */
+
+            if (Capacitor.isNativePlatform()) {
+              await saveVerifiedWorkspace(currentUser, business);
+              await saveLocalDashboard(dashboard, business.id);
+            }
+          }
+        } catch (error) {
+          if (
+            axios.isAxiosError(error) &&
+            [401, 403].includes(error.response?.status ?? 0)
+          ) {
+            clearOfflineSession();
+          }
+
+          console.error("Workspace persistence failed:", error);
+        }
+      }
+
+      /* Prevent returning outdated workspace data */
+
+      const activeUser = useAuthStore.getState().user;
+
+      if (
+        activeUser?.id !== user?.id ||
+        activeUser?.currentBusiness !== user?.currentBusiness
+      ) {
+        throw new Error("Business workspace changed.");
+      }
+
+      return dashboard;
+    } catch (error) {
+      if (
+        axios.isAxiosError(error) &&
+        [401, 403].includes(error.response?.status ?? 0)
+      ) {
+        clearOfflineSession();
+      }
+
+      throw error;
+    }
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* SQLite Dashboard Read                                                  */
+  /* ---------------------------------------------------------------------- */
+
+  async getOfflineDashboard(): Promise<DashboardSummary> {
+    return getOfflineDashboard();
   }
 }
 

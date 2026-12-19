@@ -4,14 +4,10 @@ import BusinessService from "../services/business.service.js";
 
 import { toDto, toDtoArray } from "../../../common/mappers/mongoose.mapper.js";
 
-type UpdateParams = {
-  id: string;
-};
-
 class BusinessController {
-  /* -------------------------------------------------------------------------- */
-  /*                             Create Business                                */
-  /* -------------------------------------------------------------------------- */
+  /* ------------------------------------------------------------------------ */
+  /* Create Business                                                          */
+  /* ------------------------------------------------------------------------ */
 
   create = async (req: Request, res: Response) => {
     const ownerId = req.user?.userId;
@@ -32,12 +28,12 @@ class BusinessController {
     });
   };
 
-  /* -------------------------------------------------------------------------- */
-  /*                            Get My Business                                 */
-  /* -------------------------------------------------------------------------- */
+  /* ------------------------------------------------------------------------ */
+  /* Get My Businesses                                                        */
+  /* ------------------------------------------------------------------------ */
 
   getMine = async (req: Request, res: Response) => {
-    const ownerId = req.user!.userId;
+    const ownerId = req.user?.userId;
 
     if (!ownerId) {
       return res.status(401).json({
@@ -48,15 +44,15 @@ class BusinessController {
 
     const businesses = await BusinessService.getMyBusinesses(ownerId);
 
-    return res.json({
+    return res.status(200).json({
       success: true,
       data: toDtoArray(businesses),
     });
   };
 
-  /* -------------------------------------------------------------------------- */
-  /*                           Get Current Business                             */
-  /* -------------------------------------------------------------------------- */
+  /* ------------------------------------------------------------------------ */
+  /* Get Current Business                                                     */
+  /* ------------------------------------------------------------------------ */
 
   getCurrent = async (req: Request, res: Response) => {
     const userId = req.user?.userId;
@@ -70,51 +66,47 @@ class BusinessController {
 
     const business = await BusinessService.getCurrentBusiness(userId);
 
-    if (!business) {
-      return res.json({
-        success: true,
-        data: null,
-      });
-    }
-
     return res.status(200).json({
       success: true,
-      data: toDto(business),
+      data: business ? toDto(business) : null,
     });
   };
 
-  /* -------------------------------------------------------------------------- */
-  /*                            Search Business                                 */
-  /* -------------------------------------------------------------------------- */
+  /* ------------------------------------------------------------------------ */
+  /* Search Business                                                          */
+  /* ------------------------------------------------------------------------ */
 
   search = async (req: Request, res: Response) => {
     const query = req.query.query;
 
-    if (typeof query !== "string" || query.trim().length === 0) {
+    if (typeof query !== "string") {
       return res.status(400).json({
         success: false,
         message: "Search query is required.",
       });
     }
 
-    const business = await BusinessService.search(query.trim());
+    const businesses = await BusinessService.search(query);
 
-    if (!business) {
-      return res.status(404).json({
-        success: false,
-        message: "Business not found.",
-      });
-    }
+    const results = businesses.map((business) => ({
+      id: business._id.toString(),
+      businessId: business.businessId,
+      name: business.name,
+      type: business.type,
+      phone: business.phone ?? "",
+      address: business.address ?? "",
+    }));
 
     return res.status(200).json({
       success: true,
-      data: toDto(business),
+      message: "Business search completed.",
+      data: results,
     });
   };
 
-  /* -------------------------------------------------------------------------- */
-  /*                             Update Business                                */
-  /* -------------------------------------------------------------------------- */
+  /* ------------------------------------------------------------------------ */
+  /* Update Business                                                          */
+  /* ------------------------------------------------------------------------ */
 
   update = async (req: Request, res: Response) => {
     const updatedBy = req.user?.userId;
@@ -126,7 +118,14 @@ class BusinessController {
       });
     }
 
-    const id = req.params.id as string;
+    const id = req.params.id;
+
+    if (typeof id !== "string" || id.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid business ID is required.",
+      });
+    }
 
     const business = await BusinessService.update(id, req.body, updatedBy);
 
@@ -137,22 +136,34 @@ class BusinessController {
     });
   };
 
+  /* ------------------------------------------------------------------------ */
+  /* Switch Business                                                          */
+  /* ------------------------------------------------------------------------ */
+
   switchBusiness = async (req: Request, res: Response) => {
     const ownerId = req.user?.userId;
 
     if (!ownerId) {
       return res.status(401).json({
         success: false,
-        message: "Unauthorized",
+        message: "Unauthorized.",
       });
     }
 
-    const business = await BusinessService.switchBusiness(
-      ownerId,
-      req.params.id as string,
-    );
-    return res.json({
+    const id = req.params.id;
+
+    if (typeof id !== "string" || id.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid business ID is required.",
+      });
+    }
+
+    const business = await BusinessService.switchBusiness(ownerId, id);
+
+    return res.status(200).json({
       success: true,
+      message: "Business switched successfully.",
       data: toDto(business),
     });
   };

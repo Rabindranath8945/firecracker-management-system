@@ -1,6 +1,6 @@
 import { verifyGoogleToken } from "../providers/google.provider.js";
 import { jwtProvider } from "../providers/jwt.providers.js";
-
+import { ApiError } from "../../../common/errors/ApiErrors.js";
 import UserService from "../../user/services/user.service.js";
 import { sessionRepository } from "../repositories/session.repository.js";
 
@@ -90,49 +90,94 @@ export default class AuthService {
   /*                              Refresh Token                                 */
   /* -------------------------------------------------------------------------- */
 
-  async refresh(refreshToken: string) {
-    if (!refreshToken) {
-      throw new Error("Refresh token missing.");
-    }
-
-    const payload = jwtProvider.verifyRefreshToken(refreshToken);
-
-    const session = await sessionRepository.findByRefreshToken(refreshToken);
-
-    if (!session) {
-      throw new Error("Session expired.");
-    }
-
-    if (!session.isActive) {
-      throw new Error("Session revoked.");
-    }
-
-    if (session.expiresAt < new Date()) {
-      throw new Error("Session expired.");
-    }
-
-    const newPayload = {
-      userId: payload.userId,
-      deviceId: payload.deviceId,
-      role: payload.role,
-    };
-
-    const accessToken = jwtProvider.generateAccessToken(newPayload);
-
-    const newRefreshToken = jwtProvider.generateRefreshToken(newPayload);
-
-    session.refreshToken = newRefreshToken;
-
-    session.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-
-    await session.save();
-
-    return {
-      accessToken,
-
-      refreshToken: newRefreshToken,
-    };
+async refresh(refreshToken: string) {
+  if (
+    typeof refreshToken !== "string" ||
+    !refreshToken.trim()
+  ) {
+    throw new ApiError(401, "Refresh token missing.");
   }
+
+  let payload: ReturnType<
+    typeof jwtProvider.verifyRefreshToken
+  >;
+
+  /* Verify token */
+
+  try {
+    payload = jwtProvider.verifyRefreshToken(refreshToken);
+  } catch {
+    throw new ApiError(
+      401,
+      "Invalid or expired refresh token.",
+    );
+  }
+
+  /* Validate session */
+
+  const session =
+    await sessionRepository.findByRefreshToken(refreshToken);
+
+  if (
+    !session ||
+    !session.isActive ||
+    session.expiresAt <= new Date()
+  ) {
+    throw new ApiError(401, "Session expired or revoked.");
+  }
+
+  if (
+    session.userId.toString() !== payload.userId ||
+    session.deviceId !== payload.deviceId
+  ) {
+    throw new ApiError(401, "Invalid session.");
+  }
+
+  /* Load current user */
+
+  const user = await UserService.getUserById(
+    payload.userId,
+  );
+
+  if (!user) {
+    throw new ApiError(401, "User not found.");
+  }
+
+  if (!user.isActive || user.status !== "ACTIVE") {
+    throw new ApiError(403, "User account is inactive.");
+  }
+
+  /* Generate tokens with current role */
+
+  const newPayload = {
+    userId: user._id.toString(),
+
+    deviceId: session.deviceId,
+
+    role: user.role,
+  };
+
+  const accessToken =
+    jwtProvider.generateAccessToken(newPayload);
+
+  const newRefreshToken =
+    jwtProvider.generateRefreshToken(newPayload);
+
+  /* Update session */
+
+  session.refreshToken = newRefreshToken;
+
+  session.expiresAt = new Date(
+    Date.now() + 30 * 24 * 60 * 60 * 1000,
+  );
+
+  await session.save();
+
+  return {
+    accessToken,
+    refreshToken: newRefreshToken,
+  };
+}
 
   /* -------------------------------------------------------------------------- */
   /*                                 Logout                                     */

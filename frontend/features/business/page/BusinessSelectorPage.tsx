@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 
 import BusinessService from "../services/business.service";
 import { useSwitchBusiness } from "../hooks/useSwitchBusiness";
-import { BUSINESS_TYPES } from "../constants/business-types";
+import { BUSINESS_TYPES } from "../constants/businesses";
 
 export default function BusinessSelectorPage() {
   const router = useRouter();

@@ -1,7 +1,18 @@
-import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
+import axios, {
+  AxiosError,
+  type InternalAxiosRequestConfig,
+} from "axios";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api/v1";
+import { useAuthStore } from "@/features/auth/store/auth.store";
+
+/* -------------------------------------------------------------------------- */
+/* API Configuration                                                           */
+/* -------------------------------------------------------------------------- */
+
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  "https://one-hub-erp.onrender.com/api/v1"
+).replace(/\/+$/, "");
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -17,7 +28,7 @@ const api = axios.create({
 });
 
 /* -------------------------------------------------------------------------- */
-/* Types                                                                      */
+/* Types                                                                       */
 /* -------------------------------------------------------------------------- */
 
 interface RefreshResponse {
@@ -29,100 +40,128 @@ interface RefreshResponse {
   };
 }
 
-type RetryableRequestConfig = InternalAxiosRequestConfig & {
-  _retry?: boolean;
-};
+type RetryableRequestConfig =
+  InternalAxiosRequestConfig & {
+    _retry?: boolean;
+    _sessionRefreshToken?: string | null;
+  };
 
 /* -------------------------------------------------------------------------- */
-/* Request Interceptor                                                        */
+/* Request Interceptor                                                         */
 /* -------------------------------------------------------------------------- */
 
-api.interceptors.request.use(
-  (config) => {
-    /* ---------------------------------------------------------------------- */
-    /* Access Token                                                           */
-    /* ---------------------------------------------------------------------- */
+api.interceptors.request.use((config) => {
+  const request = config as RetryableRequestConfig;
 
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem("accessToken");
+  if (typeof window !== "undefined") {
+    const token = localStorage.getItem("accessToken");
 
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    }
-
-    /* ---------------------------------------------------------------------- */
-    /* FormData / OCR                                                          */
-    /* ---------------------------------------------------------------------- */
-
-    if (config.data instanceof FormData) {
-      /*
-       * Do not manually set Content-Type for FormData.
-       * The browser/Axios will automatically add:
-       *
-       * multipart/form-data; boundary=...
-       */
-
-      delete config.headers["Content-Type"];
-    }
-
-    return config;
-  },
-
-  (error) => {
-    return Promise.reject(error);
-  },
-);
-
-/* -------------------------------------------------------------------------- */
-/* Refresh State                                                              */
-/* -------------------------------------------------------------------------- */
-
-let isRefreshing = false;
-
-interface PendingRequest {
-  resolve: (token: string) => void;
-  reject: (error: unknown) => void;
-}
-
-let pendingRequests: PendingRequest[] = [];
-
-/* -------------------------------------------------------------------------- */
-/* Process Pending Requests                                                   */
-/* -------------------------------------------------------------------------- */
-
-function processPendingRequests(error: unknown, token?: string) {
-  pendingRequests.forEach(({ resolve, reject }) => {
-    if (error) {
-      reject(error);
-      return;
-    }
+    request._sessionRefreshToken =
+      localStorage.getItem("refreshToken");
 
     if (token) {
-      resolve(token);
+      request.headers.Authorization = `Bearer ${token}`;
     }
-  });
+  }
 
-  pendingRequests = [];
+  if (
+    typeof FormData !== "undefined" &&
+    request.data instanceof FormData
+  ) {
+    delete request.headers["Content-Type"];
+  }
+
+  return request;
+});
+
+/* -------------------------------------------------------------------------- */
+/* Shared Refresh Request                                                      */
+/* -------------------------------------------------------------------------- */
+
+let refreshState: {
+  token: string;
+  promise: Promise<string>;
+} | null = null;
+
+/* -------------------------------------------------------------------------- */
+/* Refresh Authentication                                                      */
+/* -------------------------------------------------------------------------- */
+
+function refreshAccessToken(
+  refreshToken: string,
+): Promise<string> {
+  if (refreshState?.token === refreshToken) {
+    return refreshState.promise;
+  }
+
+  const promise = axios
+    .post<RefreshResponse>(
+      `${API_BASE_URL}/auth/refresh`,
+      { refreshToken },
+      {
+        timeout: 30000,
+
+        withCredentials: true,
+
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+      },
+    )
+    .then((response) => {
+      const data = response.data.data;
+
+      if (
+        !data?.accessToken ||
+        !data?.refreshToken
+      ) {
+        throw new Error("Invalid refresh response.");
+      }
+
+      /* Prevent restoring a session after account switching */
+
+      if (
+        localStorage.getItem("refreshToken") !== refreshToken
+      ) {
+        throw new Error("Authentication session changed.");
+      }
+
+      const store = useAuthStore.getState();
+
+      store.setAccessToken(data.accessToken);
+
+      store.setRefreshToken(data.refreshToken);
+
+      return data.accessToken;
+    })
+    .finally(() => {
+      if (refreshState?.token === refreshToken) {
+        refreshState = null;
+      }
+    });
+
+  refreshState = {
+    token: refreshToken,
+    promise,
+  };
+
+  return promise;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Response Interceptor                                                       */
+/* Response Interceptor                                                        */
 /* -------------------------------------------------------------------------- */
 
 api.interceptors.response.use(
-  (response) => {
-    return response;
-  },
+  (response) => response,
 
   async (error: AxiosError) => {
-    const originalRequest = error.config as RetryableRequestConfig | undefined;
-
-    /* ---------------------------------------------------------------------- */
-    /* Only handle 401                                                        */
-    /* ---------------------------------------------------------------------- */
+    const originalRequest =
+      error.config as RetryableRequestConfig | undefined;
 
     if (
+      typeof window === "undefined" ||
       error.response?.status !== 401 ||
       !originalRequest ||
       originalRequest._retry
@@ -130,111 +169,78 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    originalRequest._retry = true;
+    /* Do not refresh authentication endpoints */
 
-    /* ---------------------------------------------------------------------- */
-    /* Server-side request                                                    */
-    /* ---------------------------------------------------------------------- */
-
-    if (typeof window === "undefined") {
+    if (
+      /\/auth\/(google|refresh|logout)(\/|\?|$)/.test(
+        originalRequest.url ?? "",
+      )
+    ) {
       return Promise.reject(error);
     }
 
-    /* ---------------------------------------------------------------------- */
-    /* Get Refresh Token                                                      */
-    /* ---------------------------------------------------------------------- */
+    const refreshToken =
+      localStorage.getItem("refreshToken");
 
-    const refreshToken = localStorage.getItem("refreshToken");
+    /* Prevent replaying a request under another account */
+
+    if (
+      originalRequest._sessionRefreshToken !== refreshToken
+    ) {
+      return Promise.reject(
+        new Error("Authentication changed. Retry the request."),
+      );
+    }
 
     if (!refreshToken) {
-      localStorage.removeItem("accessToken");
+      useAuthStore.getState().logout();
 
-      window.location.href = "/login";
+      window.location.replace("/login");
 
       return Promise.reject(error);
     }
 
-    /* ---------------------------------------------------------------------- */
-    /* Another request is already refreshing                                  */
-    /* ---------------------------------------------------------------------- */
+    originalRequest._retry = true;
 
-    if (isRefreshing) {
-      return new Promise((resolve, reject) => {
-        pendingRequests.push({
-          resolve: (token: string) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-
-            resolve(api(originalRequest));
-          },
-
-          reject,
-        });
-      });
-    }
-
-    /* ---------------------------------------------------------------------- */
-    /* Start Refresh                                                           */
-    /* ---------------------------------------------------------------------- */
-
-    isRefreshing = true;
+    let accessToken: string;
 
     try {
-      const response = await axios.post<RefreshResponse>(
-        `${API_BASE_URL}/auth/refresh`,
-        {
-          refreshToken,
-        },
-        {
-          withCredentials: true,
-
-          headers: {
-            "Content-Type": "application/json",
-
-            Accept: "application/json",
-          },
-        },
+      accessToken = await refreshAccessToken(
+        refreshToken,
       );
-
-      const { accessToken, refreshToken: newRefreshToken } = response.data.data;
-
-      /* -------------------------------------------------------------------- */
-      /* Save Tokens                                                           */
-      /* -------------------------------------------------------------------- */
-
-      localStorage.setItem("accessToken", accessToken);
-
-      localStorage.setItem("refreshToken", newRefreshToken);
-
-      /* -------------------------------------------------------------------- */
-      /* Retry Pending Requests                                               */
-      /* -------------------------------------------------------------------- */
-
-      processPendingRequests(null, accessToken);
-
-      /* -------------------------------------------------------------------- */
-      /* Retry Original Request                                               */
-      /* -------------------------------------------------------------------- */
-
-      originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-
-      return api(originalRequest);
     } catch (refreshError) {
-      /* -------------------------------------------------------------------- */
-      /* Refresh Failed                                                        */
-      /* -------------------------------------------------------------------- */
+      const status = axios.isAxiosError(refreshError)
+        ? refreshError.response?.status
+        : undefined;
 
-      processPendingRequests(refreshError);
+      /* Logout only after confirmed authentication rejection */
 
-      localStorage.removeItem("accessToken");
+      if (
+        (status === 401 || status === 403) &&
+        localStorage.getItem("refreshToken") === refreshToken
+      ) {
+        useAuthStore.getState().logout();
 
-      localStorage.removeItem("refreshToken");
+        window.location.replace("/login");
+      }
 
-      window.location.href = "/login";
+      /* Network errors and server errors preserve login */
 
       return Promise.reject(refreshError);
-    } finally {
-      isRefreshing = false;
     }
+
+    if (
+      localStorage.getItem("accessToken") !== accessToken
+    ) {
+      return Promise.reject(
+        new Error("Authentication session changed."),
+      );
+    }
+
+    originalRequest.headers.Authorization =
+      `Bearer ${accessToken}`;
+
+    return api(originalRequest);
   },
 );
 

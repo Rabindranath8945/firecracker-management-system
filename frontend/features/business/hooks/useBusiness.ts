@@ -1,7 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-
 import businessService from "../services/business.service";
 
 import type {
@@ -10,28 +8,19 @@ import type {
 } from "../types/business.types";
 
 export function useBusiness() {
-  const router = useRouter();
-
   const createBusiness = async (payload: CreateBusinessRequest) => {
-    try {
-      await businessService.create(payload);
-
-      router.replace("/onboarding/security");
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return businessService.create(payload);
   };
 
-  const searchBusiness = async (businessId: string) => {
-    return businessService.search(businessId);
+  const searchBusiness = async (query: string) => {
+    return businessService.search(query);
   };
 
   const updateBusiness = async (id: string, payload: UpdateBusinessRequest) => {
     return businessService.update(id, payload);
   };
 
-  const getMyBusiness = async () => {
+  const getMyBusinesses = async () => {
     return businessService.getMine();
   };
 
@@ -39,6 +28,9 @@ export function useBusiness() {
     createBusiness,
     searchBusiness,
     updateBusiness,
-    getMyBusiness,
+    getMyBusinesses,
+
+    // Backward compatibility with existing screens
+    getMyBusiness: getMyBusinesses,
   };
 }

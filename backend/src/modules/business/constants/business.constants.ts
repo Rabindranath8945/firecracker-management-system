@@ -11,3 +11,6 @@ export const BUSINESS_TYPES = [
   "RESTAURANT",
   "OTHER",
 ] as const;
+
+export type BusinessType = (typeof BUSINESS_TYPES)[number];
+export type BusinessStatus = (typeof BUSINESS_STATUS)[number];

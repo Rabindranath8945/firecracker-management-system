@@ -1,6 +1,32 @@
 import { IBusiness } from "../interfaces/business.interface.js";
 
-export function toBusinessDto(business: IBusiness) {
+function objectIdToString(value: unknown): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  return value.toString();
+}
+
+export interface BusinessDto {
+  id: string;
+  businessId: string;
+  name: string;
+  type: string;
+  owner: string;
+  logo: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  status: string;
+  isActive: boolean;
+  createdBy?: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function toBusinessDto(business: IBusiness): BusinessDto {
   return {
     id: business._id.toString(),
 
@@ -10,9 +36,9 @@ export function toBusinessDto(business: IBusiness) {
 
     type: business.type,
 
-    owner: business.owner,
+    owner: business.owner.toString(),
 
-    logo: business.logo,
+    logo: business.logo ?? "",
 
     phone: business.phone,
 
@@ -24,12 +50,12 @@ export function toBusinessDto(business: IBusiness) {
 
     isActive: business.isActive,
 
-    createdBy: business.createdBy,
+    createdBy: objectIdToString(business.createdBy),
 
-    updatedBy: business.updatedBy,
+    updatedBy: objectIdToString(business.updatedBy),
 
-    createdAt: business.createdAt,
+    createdAt: business.createdAt.toISOString(),
 
-    updatedAt: business.updatedAt,
+    updatedAt: business.updatedAt.toISOString(),
   };
 }

@@ -1,24 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-
 import joinRequestService from "../services/join-request.service";
 
 import type { CreateJoinRequest } from "../types/join-request.types";
 
 export function useJoinRequest() {
-  const router = useRouter();
-
   const createRequest = async (payload: CreateJoinRequest) => {
-    try {
-      await joinRequestService.create(payload);
-
-      router.replace("/join-business/request-sent");
-    } catch (error) {
-      console.error(error);
-
-      throw error;
-    }
+    return joinRequestService.create(payload);
   };
 
   const getPendingRequests = async () => {
