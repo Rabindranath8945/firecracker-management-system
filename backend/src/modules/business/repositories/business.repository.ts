@@ -44,22 +44,29 @@ class BusinessRepository {
   }
 
   search(query: string) {
-    return Business.findOne({
+    const escapedQuery = query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    return Business.find({
+      isActive: true,
+      status: "ACTIVE",
+
       $or: [
         {
           businessId: {
-            $regex: query,
+            $regex: escapedQuery,
             $options: "i",
           },
         },
         {
           name: {
-            $regex: query,
+            $regex: escapedQuery,
             $options: "i",
           },
         },
       ],
     })
+      .sort({ name: 1 })
+      .limit(20)
       .lean()
       .exec();
   }
@@ -72,6 +79,24 @@ class BusinessRepository {
     return Business.findByIdAndUpdate(id, data, {
       returnDocument: "after",
     })
+      .lean()
+      .exec();
+  }
+
+  updateByOwner(id: string, ownerId: string, data: Partial<IBusiness>) {
+    return Business.findOneAndUpdate(
+      {
+        _id: id,
+        owner: ownerId,
+        isActive: true,
+        status: "ACTIVE",
+      },
+      { $set: data },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      },
+    )
       .lean()
       .exec();
   }

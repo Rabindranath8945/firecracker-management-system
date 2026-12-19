@@ -32,7 +32,6 @@ const businessSchema = new Schema<IBusiness>(
       type: Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      unique: true,
     },
 
     logo: {

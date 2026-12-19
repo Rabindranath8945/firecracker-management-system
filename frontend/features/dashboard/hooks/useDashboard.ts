@@ -1,58 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Capacitor } from "@capacitor/core";
+import axios from "axios";
 
 import dashboardService from "../services/dashboard.service";
 
-import { OFFLINE_DATA_CHANGED_EVENT } from "@/libs/offline/events/offline.events";
+import { useAuthStore } from "@/features/auth/store/auth.store";
+
+import {
+  getOfflineSession,
+  useOfflineSessionStore,
+  clearOfflineSession,
+} from "@/features/auth/store/offline-session.store";
 
 import type { DashboardSummary } from "../types/dashboard.type";
 
-const DASHBOARD_CACHE_KEY = "erp_dashboard_cache";
-
 /* -------------------------------------------------------------------------- */
-/* WEB CACHE                                                                  */
-/* -------------------------------------------------------------------------- */
-
-function getCachedDashboard(): DashboardSummary | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  try {
-    const cached = localStorage.getItem(DASHBOARD_CACHE_KEY);
-
-    if (!cached) {
-      return null;
-    }
-
-    return JSON.parse(cached) as DashboardSummary;
-  } catch (error) {
-    console.error("Failed to read dashboard cache:", error);
-
-    return null;
-  }
-}
-
-function saveDashboardCache(dashboard: DashboardSummary): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  try {
-    localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify(dashboard));
-  } catch (error) {
-    console.error("Failed to save dashboard cache:", error);
-  }
-}
-
-/* -------------------------------------------------------------------------- */
-/* HOOK                                                                       */
+/* Dashboard Hook                                                              */
 /* -------------------------------------------------------------------------- */
 
 export function useDashboard() {
+  const userId = useAuthStore((state) => state.user?.id);
+
+  const businessId = useAuthStore((state) => state.user?.currentBusiness);
+
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -61,209 +33,212 @@ export function useDashboard() {
 
   const [isOffline, setIsOffline] = useState(false);
 
+  const requestIdRef = useRef(0);
+
   /* ------------------------------------------------------------------------ */
-  /* LOAD                                                                      */
+  /* Load Dashboard                                                           */
   /* ------------------------------------------------------------------------ */
 
-  const loadDashboard = useCallback(async (showLoading = true) => {
-    try {
-      if (showLoading) {
-        setLoading(true);
-      }
+  const loadDashboard = useCallback(
+    async (showLoading = true) => {
+      const requestId = ++requestIdRef.current;
 
-      setError(null);
+      const isCurrentRequest = () => {
+        const currentUser = useAuthStore.getState().user;
 
-      /*
-       * Native + offline = SQLite.
-       */
-      if (
-        Capacitor.isNativePlatform() &&
-        typeof navigator !== "undefined" &&
-        !navigator.onLine
-      ) {
-        const data = await dashboardService.getOfflineDashboard();
+        return (
+          requestIdRef.current === requestId &&
+          currentUser?.id === userId &&
+          currentUser?.currentBusiness === businessId
+        );
+      };
 
-        setDashboard(data);
+      /* -------------------------------------------------------------------- */
+      /* Restore Verified Offline Dashboard                                  */
+      /* -------------------------------------------------------------------- */
+
+      const restoreOfflineDashboard = async () => {
+        const session = await getOfflineSession();
+
+        if (
+          !session ||
+          !isCurrentRequest() ||
+          session.user.id !== userId ||
+          session.businessId !== businessId
+        ) {
+          return false;
+        }
+
+        setDashboard(session.dashboard);
+
         setIsOffline(true);
+
         setError(null);
 
-        return;
-      }
+        useOfflineSessionStore.getState().setOffline(session);
 
-      /*
-       * Online = existing backend API.
-       */
-      const data = await dashboardService.getDashboard();
+        return true;
+      };
 
-      setDashboard(data);
+      try {
+        if (showLoading) {
+          setLoading(true);
+        }
 
-      /*
-       * Keep web cache as a fallback.
-       */
-      saveDashboardCache(data);
+        setError(null);
 
-      setIsOffline(false);
-      setError(null);
-    } catch (error) {
-      console.error("Dashboard request failed:", error);
+        /* Verify workspace */
 
-      /*
-       * Native fallback.
-       */
-      if (Capacitor.isNativePlatform()) {
-        try {
-          const data = await dashboardService.getOfflineDashboard();
+        if (!userId || !businessId) {
+          setDashboard(null);
 
-          setDashboard(data);
-          setIsOffline(true);
-          setError(null);
+          setError("No authorized business selected.");
 
           return;
-        } catch (offlineError) {
-          console.error("Offline dashboard failed:", offlineError);
+        }
+
+        /* Offline Mode */
+
+        if (!navigator.onLine) {
+          const restored = await restoreOfflineDashboard();
+
+          if (!isCurrentRequest()) return;
+
+          if (!restored) {
+            setDashboard(null);
+
+            setIsOffline(true);
+
+            setError("No verified offline dashboard is available.");
+
+            useOfflineSessionStore.getState().reset();
+          }
+
+          return;
+        }
+
+        /* Online Mode */
+
+        const data = await dashboardService.getDashboard();
+
+        if (!isCurrentRequest()) return;
+
+        setDashboard(data);
+
+        setIsOffline(false);
+
+        setError(null);
+      } catch (error) {
+        if (!isCurrentRequest()) return;
+
+        console.error("Dashboard request failed:", error);
+
+        const responseStatus = axios.isAxiosError(error)
+          ? error.response?.status
+          : undefined;
+
+        /* Authentication or authorization failure */
+
+        if (responseStatus === 401 || responseStatus === 403) {
+          setDashboard(null);
+
+          clearOfflineSession();
+
+          setError("Your business access could not be verified.");
+
+          return;
+        }
+
+        /* Temporary network or server failure */
+
+        const isTemporaryFailure =
+          !navigator.onLine ||
+          (axios.isAxiosError(error) &&
+            (!error.response || error.response.status >= 500));
+
+        if (isTemporaryFailure) {
+          const restored = await restoreOfflineDashboard();
+
+          if (restored) return;
+        }
+
+        if (!isCurrentRequest()) return;
+
+        setDashboard(null);
+
+        setIsOffline(isTemporaryFailure);
+
+        setError("Dashboard is currently unavailable.");
+      } finally {
+        if (isCurrentRequest()) {
+          setLoading(false);
         }
       }
-
-      /*
-       * Web fallback.
-       */
-      const cachedDashboard = getCachedDashboard();
-
-      if (cachedDashboard) {
-        setDashboard(cachedDashboard);
-        setIsOffline(true);
-        setError(null);
-      } else {
-        setDashboard(null);
-        setIsOffline(true);
-        setError("Dashboard is currently unavailable.");
-      }
-    } finally {
-      if (showLoading) {
-        setLoading(false);
-      }
-    }
-  }, []);
+    },
+    [userId, businessId],
+  );
 
   /* ------------------------------------------------------------------------ */
-  /* INITIAL LOAD                                                              */
+  /* Initial Load                                                             */
   /* ------------------------------------------------------------------------ */
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
+    setDashboard(null);
 
-    if (Capacitor.isNativePlatform()) {
-      setIsOffline(!navigator.onLine);
-
+    const timer = window.setTimeout(() => {
       void loadDashboard(true);
+    }, 0);
 
-      return;
-    }
+    return () => {
+      window.clearTimeout(timer);
 
-    const cachedDashboard = getCachedDashboard();
-
-    if (cachedDashboard) {
-      setDashboard(cachedDashboard);
-      setLoading(false);
-
-      if (navigator.onLine) {
-        void loadDashboard(false);
-      } else {
-        setIsOffline(true);
-      }
-
-      return;
-    }
-
-    void loadDashboard(true);
+      requestIdRef.current += 1;
+    };
   }, [loadDashboard]);
 
   /* ------------------------------------------------------------------------ */
-  /* EVENTS                                                                    */
+  /* Network Events                                                           */
   /* ------------------------------------------------------------------------ */
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
     const handleOffline = () => {
-      setIsOffline(true);
-
-      if (Capacitor.isNativePlatform()) {
-        void loadDashboard(false);
-
-        return;
-      }
-
-      const cachedDashboard = getCachedDashboard();
-
-      if (cachedDashboard) {
-        setDashboard(cachedDashboard);
-        setError(null);
-      }
-    };
-
-    const handleOnline = () => {
-      setIsOffline(false);
-
-      /*
-       * Keep the current Dashboard visible.
-       * Refresh silently.
-       */
       void loadDashboard(false);
     };
 
-    const handleOfflineDataChanged = () => {
-      if (!Capacitor.isNativePlatform()) {
-        return;
-      }
-
-      void dashboardService
-        .getOfflineDashboard()
-        .then((data) => {
-          setDashboard(data);
-          setIsOffline(!navigator.onLine);
-          setError(null);
-        })
-        .catch((error) => {
-          console.error("Failed to refresh offline dashboard:", error);
-        });
+    const handleOnline = () => {
+      void loadDashboard(false);
     };
 
     window.addEventListener("offline", handleOffline);
 
     window.addEventListener("online", handleOnline);
 
-    window.addEventListener(
-      OFFLINE_DATA_CHANGED_EVENT,
-      handleOfflineDataChanged,
-    );
-
     return () => {
       window.removeEventListener("offline", handleOffline);
 
       window.removeEventListener("online", handleOnline);
-
-      window.removeEventListener(
-        OFFLINE_DATA_CHANGED_EVENT,
-        handleOfflineDataChanged,
-      );
     };
   }, [loadDashboard]);
 
   /* ------------------------------------------------------------------------ */
-  /* RETURN                                                                    */
+  /* Refresh                                                                  */
+  /* ------------------------------------------------------------------------ */
+
+  const refresh = useCallback(() => loadDashboard(false), [loadDashboard]);
+
+  /* ------------------------------------------------------------------------ */
+  /* Return                                                                   */
   /* ------------------------------------------------------------------------ */
 
   return {
     dashboard,
+
     loading,
+
     error,
+
     isOffline,
 
-    refresh: () => loadDashboard(false),
+    refresh,
   };
 }

@@ -2,6 +2,7 @@ import { businessApi } from "../api/business.api";
 
 import type {
   Business,
+  BusinessSearchResult,
   CreateBusinessRequest,
   UpdateBusinessRequest,
 } from "../types/business.types";
@@ -51,7 +52,7 @@ class BusinessService {
   /*                               Search                                       */
   /* -------------------------------------------------------------------------- */
 
-  async search(query: string): Promise<Business[]> {
+  async search(query: string): Promise<BusinessSearchResult[]> {
     const { data } = await businessApi.search(query);
 
     return data.data;

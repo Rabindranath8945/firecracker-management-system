@@ -1,12 +1,14 @@
 "use client";
 
 import Image from "next/image";
-import { Loader2 } from "lucide-react";
+import { Loader2, WifiOff, RefreshCw } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 
 import { useBootstrap } from "../hooks/useBootstrap";
 
 export default function SplashScreen() {
-  useBootstrap();
+  const { status, message, retry } = useBootstrap();
 
   return (
     <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-white">
@@ -31,19 +33,40 @@ export default function SplashScreen() {
         <Image
           src="/onehub.png"
           alt="OneHub"
-          width={185}
-          height={185}
+          width={100}
+          height={100}
           priority
           className="h-auto w-auto"
         />
 
         {/* Loader */}
-        <div className="mt-24 flex flex-col items-center">
-          <Loader2 className="h-14 w-14 animate-spin text-sky-500" />
+        <div className="mt-24 flex max-w-sm flex-col items-center px-6 text-center">
+          {status === "loading" ? (
+            <>
+              <Loader2 className="h-14 w-14 animate-spin text-sky-500" />
 
-          <p className="mt-5 text-sm font-medium text-slate-500">
-            Preparing your workspace...
-          </p>
+              <p className="mt-5 text-sm font-medium text-slate-500">
+                Preparing your workspace...
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100">
+                <WifiOff className="h-8 w-8 text-slate-500" />
+              </div>
+
+              <h2 className="mt-5 text-lg font-semibold text-slate-900">
+                {status === "offline" ? "You are offline" : "Unable to connect"}
+              </h2>
+
+              <p className="mt-2 text-sm leading-6 text-slate-500">{message}</p>
+
+              <Button onClick={retry} className="mt-6 h-12 w-full rounded-xl">
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Try Again
+              </Button>
+            </>
+          )}
         </div>
       </div>
 

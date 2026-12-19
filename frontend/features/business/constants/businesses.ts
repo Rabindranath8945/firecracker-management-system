@@ -1,10 +1,12 @@
 import type { BusinessType } from "../types/business.types";
 
-export const BUSINESS_TYPES: {
+export interface BusinessOption {
   value: BusinessType;
   label: string;
   icon: string;
-}[] = [
+}
+
+export const BUSINESS_TYPES: BusinessOption[] = [
   {
     value: "GENERAL_STORE",
     label: "General Store",
@@ -44,10 +46,5 @@ export const BUSINESS_TYPES: {
     value: "RESTAURANT",
     label: "Restaurant",
     icon: "🍽️",
-  },
-  {
-    value: "OTHER",
-    label: "Other",
-    icon: "🏢",
   },
 ];

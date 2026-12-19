@@ -1,126 +1,149 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { CheckCircle2, Loader2 } from "lucide-react";
+
+import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 
 interface ProgressScreenProps {
   onComplete: () => Promise<void> | void;
 }
 
-const STEPS = [
-  "Creating your business...",
-  "Generating Business ID...",
-  "Configuring workspace...",
-  "Preparing dashboard...",
-];
+type SetupStatus = "loading" | "success" | "error";
 
 export default function ProgressScreen({ onComplete }: ProgressScreenProps) {
-  const [currentStep, setCurrentStep] = useState(0);
-  const [progress, setProgress] = useState(0);
-  const hasStarted = useRef(false);
+  const router = useRouter();
+
+  const [status, setStatus] = useState<SetupStatus>("loading");
+
+  const requestRef = useRef<Promise<void> | null>(null);
+
+  /* ------------------------------------------------------------------ */
+  /* Create Business                                                     */
+  /* ------------------------------------------------------------------ */
 
   useEffect(() => {
-    if (hasStarted.current) {
-      return;
-    }
-
-    hasStarted.current = true;
-
     let mounted = true;
 
-    async function runSetup() {
-      for (let i = 0; i < STEPS.length; i++) {
-        if (!mounted) return;
-
-        setCurrentStep(i);
-
-        await new Promise((resolve) => setTimeout(resolve, 700));
-
-        setProgress(Math.round(((i + 1) / STEPS.length) * 100));
-      }
-
-      if (mounted) {
-        await onComplete();
-      }
+    if (!requestRef.current) {
+      requestRef.current = Promise.resolve().then(onComplete);
     }
 
-    runSetup();
+    requestRef.current
+      .then(() => {
+        if (mounted) {
+          setStatus("success");
+        }
+      })
+      .catch((error) => {
+        console.error("Business setup failed:", error);
+
+        if (mounted) {
+          setStatus("error");
+        }
+      });
 
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [onComplete]);
+
+  /* ------------------------------------------------------------------ */
+  /* UI                                                                  */
+  /* ------------------------------------------------------------------ */
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-white px-6">
       {/* Background */}
-      <div className="absolute inset-0 overflow-hidden">
+
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -right-32 -top-20 h-80 w-80 rounded-[100px] bg-sky-100/70 blur-sm" />
+
         <div className="absolute -bottom-28 -left-28 h-80 w-80 rounded-[100px] bg-sky-100/70 blur-sm" />
       </div>
 
       <div className="relative z-10 w-full max-w-md">
+        {/* Logo */}
+
         <div className="flex justify-center">
           <Image
             src="/onehub.png"
-            alt="OneHub"
+            alt="OneHub ERP"
             width={110}
             height={110}
             priority
           />
         </div>
 
+        {/* Heading */}
+
         <h1 className="mt-8 text-center text-3xl font-bold text-slate-900">
           Setting up OneHub
         </h1>
 
-        <p className="mt-3 text-center text-slate-500">
-          Please wait while we prepare your workspace.
+        <p className="mt-3 text-center text-sm leading-6 text-slate-500">
+          {status === "loading" &&
+            "Please wait while we prepare your workspace."}
+
+          {status === "success" && "Your business is ready."}
+
+          {status === "error" && "We could not confirm your business setup."}
         </p>
 
-        {/* Progress */}
-        <div className="mt-10 h-3 overflow-hidden rounded-full bg-slate-200">
-          <div
-            className="h-full rounded-full bg-sky-500 transition-all duration-500"
-            style={{
-              width: `${progress}%`,
-            }}
-          />
-        </div>
+        {/* Status Card */}
 
-        <p className="mt-3 text-center text-sm font-medium text-sky-600">
-          {progress}% Completed
-        </p>
+        <div className="mt-10 rounded-3xl border border-slate-200 bg-white p-8 text-center">
+          {status === "loading" && (
+            <>
+              <Loader2 className="mx-auto h-12 w-12 animate-spin text-sky-600" />
 
-        {/* Steps */}
-        <div className="mt-10 space-y-4">
-          {STEPS.map((step, index) => (
-            <div
-              key={step}
-              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4"
-            >
-              {index < currentStep ? (
-                <CheckCircle2 className="h-6 w-6 text-green-500" />
-              ) : index === currentStep ? (
-                <Loader2 className="h-6 w-6 animate-spin text-sky-500" />
-              ) : (
-                <div className="h-6 w-6 rounded-full border-2 border-slate-300" />
-              )}
+              <h2 className="mt-5 font-semibold text-slate-900">
+                Creating your business...
+              </h2>
 
-              <span
-                className={`font-medium ${
-                  index <= currentStep ? "text-slate-900" : "text-slate-400"
-                }`}
+              <p className="mt-2 text-sm text-slate-500">
+                Connecting with the server and preparing your workspace.
+              </p>
+            </>
+          )}
+
+          {status === "success" && (
+            <>
+              <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
+
+              <h2 className="mt-5 font-semibold text-emerald-600">
+                Business created successfully
+              </h2>
+            </>
+          )}
+
+          {status === "error" && (
+            <>
+              <AlertCircle className="mx-auto h-12 w-12 text-red-500" />
+
+              <h2 className="mt-5 font-semibold text-red-600">
+                Business setup could not be confirmed
+              </h2>
+
+              <p className="mt-2 text-sm text-slate-500">
+                Check your business list before trying again.
+              </p>
+
+              <Button
+                className="mt-6 h-12 w-full rounded-xl"
+                onClick={() => router.replace("/business/select")}
               >
-                {step}
-              </span>
-            </div>
-          ))}
+                Check My Businesses
+              </Button>
+            </>
+          )}
         </div>
 
-        <p className="mt-10 text-center text-xs text-slate-400">
-          This usually takes only a few seconds.
+        <p className="mt-8 text-center text-xs text-slate-400">
+          Mahendra Tech Solutions
         </p>
       </div>
     </main>

@@ -10,6 +10,7 @@ import BusinessSelectionScreen from "@/features/onboarding/components/BusinessSe
 import BusinessInfoScreen from "@/features/onboarding/components/BusinessInfoScreen";
 import ProgressScreen from "@/features/onboarding/components/ProgressScreen";
 
+import type { BusinessType } from "../types/business.types";
 import type { BusinessInfo } from "@/features/onboarding/types/onboarding.types";
 
 type Step = "type" | "info" | "progress";
@@ -21,35 +22,42 @@ export default function CreateBusinessPage() {
 
   const [step, setStep] = useState<Step>("type");
 
-  const [businessType, setBusinessType] = useState("GENERAL_STORE");
+  const [businessType, setBusinessType] =
+    useState<BusinessType>("GENERAL_STORE");
 
   const [businessInfo, setBusinessInfo] = useState<BusinessInfo | null>(null);
 
   async function handleCreateBusiness() {
-    if (!businessInfo) return;
+    if (!businessInfo) {
+      return;
+    }
 
-    await createBusiness({
-      name: businessInfo.businessName || "My Business",
+    try {
+      await createBusiness({
+        name: businessInfo.businessName || "My Business",
+        type: businessType,
+        phone: businessInfo.mobile,
+        address: businessInfo.address,
+      });
 
-      type: businessType as never,
+      toast.success("Business created successfully.");
 
-      phone: businessInfo.mobile,
+      router.replace("/onboarding/security");
+    } catch (error) {
+      console.error("Failed to create business:", error);
 
-      address: businessInfo.address,
-    });
-
-    toast.success("Business created successfully.");
-
-    router.replace("/business/select");
+      toast.error(
+        error instanceof Error ? error.message : "Failed to create business.",
+      );
+    }
   }
 
   switch (step) {
     case "type":
       return (
         <BusinessSelectionScreen
-          onNext={(type) => {
+          onNext={(type: BusinessType) => {
             setBusinessType(type);
-
             setStep("info");
           }}
         />
@@ -60,7 +68,6 @@ export default function CreateBusinessPage() {
         <BusinessInfoScreen
           onNext={(data) => {
             setBusinessInfo(data);
-
             setStep("progress");
           }}
           onSkip={() => {

@@ -8,7 +8,7 @@ import LowStockWidget from "@/features/dashboard/components/LowStockWidget";
 import RecentActivityWidget from "@/features/dashboard/components/RecentActivityWidget";
 import BusinessInsightsWidget from "@/features/dashboard/components/BusinessInsightsWidget";
 
-import { useDashboard } from "@/features/dashboard/hooks/useDashboard";
+import { useDashboard } from "@/features/dashboard/context/DashboardContext";
 import Header from "@/components/layout/Header";
 
 export default function DashboardPage() {

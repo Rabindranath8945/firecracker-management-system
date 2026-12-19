@@ -5,18 +5,19 @@ import Image from "next/image";
 import { ArrowRight, Check } from "lucide-react";
 
 import { BUSINESSES } from "../constants/businesses";
+import type { BusinessType } from "../types/business.types";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
 interface BusinessSelectionScreenProps {
-  onNext: (business: string) => void;
+  onNext: (type: BusinessType) => void;
 }
 
 export default function BusinessSelectionScreen({
   onNext,
 }: BusinessSelectionScreenProps) {
-  const [selected, setSelected] = useState("GENERAL_STORE");
+  const [selected, setSelected] = useState<BusinessType>("GENERAL_STORE");
 
   return (
     <main className="relative flex min-h-screen flex-col overflow-hidden bg-white">

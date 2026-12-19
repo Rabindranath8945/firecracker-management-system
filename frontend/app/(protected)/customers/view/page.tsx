@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import CustomerDetailsPage from "@/features/customers/pages/CustomerDetailsPage";
@@ -8,7 +8,7 @@ import CustomerService from "@/features/customers/services/customer.service";
 
 import type { Customer } from "@/features/customers/types/customer";
 
-export default function CustomerDetailsRoute() {
+function CustomerDetailsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -82,4 +82,18 @@ export default function CustomerDetailsRoute() {
   }
 
   return <CustomerDetailsPage customer={customer} />;
+}
+
+export default function CustomerDetailsRoute() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-[50vh] items-center justify-center">
+          Loading customer...
+        </main>
+      }
+    >
+      <CustomerDetailsContent />
+    </Suspense>
+  );
 }

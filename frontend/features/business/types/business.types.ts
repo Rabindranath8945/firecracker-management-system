@@ -74,3 +74,8 @@ export interface UpdateBusinessRequest {
 
   isActive?: boolean;
 }
+
+export type BusinessSearchResult = Pick<
+  Business,
+  "id" | "businessId" | "name" | "type" | "phone" | "address"
+>;

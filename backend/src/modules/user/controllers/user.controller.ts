@@ -278,7 +278,6 @@ class UserController {
 
   async setCurrentBusiness(req: Request, res: Response) {
     const userId = req.user?.userId;
-    const { businessId } = req.body;
 
     if (!userId) {
       return res.status(401).json({
@@ -287,7 +286,9 @@ class UserController {
       });
     }
 
-    if (!businessId) {
+    const businessId = req.body?.businessId;
+
+    if (typeof businessId !== "string" || !businessId.trim()) {
       return res.status(400).json({
         success: false,
         message: "Business ID is required.",
@@ -296,15 +297,8 @@ class UserController {
 
     const user = await UserService.setCurrentBusiness(
       userId,
-      String(businessId),
+      businessId.trim(),
     );
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
 
     return res.status(200).json({
       success: true,

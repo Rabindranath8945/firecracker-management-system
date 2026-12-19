@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
+import { useEffect } from "react";
 import { Capacitor } from "@capacitor/core";
 
 import { initializeDatabase } from "../api/database";
@@ -14,24 +13,21 @@ interface OfflineInitializerProps {
 export default function OfflineInitializer({
   children,
 }: OfflineInitializerProps) {
-  const [ready, setReady] = useState(false);
-
   useEffect(() => {
     let cleanupSync: (() => void) | undefined;
 
-    async function initialize() {
+    const initialize = async () => {
       try {
-        if (Capacitor.isNativePlatform()) {
-          await initializeDatabase();
-
-          cleanupSync = initializeSyncManager();
+        if (!Capacitor.isNativePlatform()) {
+          return;
         }
+
+        // Initialize local database in the background.
+        await initializeDatabase();
       } catch (error) {
-        console.error("Failed to initialize offline system:", error);
-      } finally {
-        setReady(true);
+        console.error("Offline initialization failed:", error);
       }
-    }
+    };
 
     void initialize();
 
@@ -40,19 +36,6 @@ export default function OfflineInitializer({
     };
   }, []);
 
-  if (!ready) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-
-          <p className="mt-3 text-sm text-muted-foreground">
-            Starting OneHub...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
+  // Do NOT block the entire application while SQLite initializes.
   return <>{children}</>;
 }
