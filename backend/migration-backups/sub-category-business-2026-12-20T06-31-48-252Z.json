@@ -1,0 +1,220 @@
+{
+  "createdAt": "2026-12-20T06:31:48.253Z",
+  "targetBusinessId": "6a64e270d5255ec23faeec6c",
+  "targetBusinessName": "Mahendra Tech Solutions",
+  "totalRecords": 11,
+  "pendingRecords": 10,
+  "originalRecords": [
+    {
+      "_id": "6a605ffc8a77fa3512a60921",
+      "subCategoryCode": "SUB001",
+      "name": "Bomb",
+      "category": "6a605f798a77fa3512a60920",
+      "description": "Bomb Fireworks",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "createdAt": "2026-07-22T06:15:24.582Z",
+      "updatedAt": "2026-07-22T06:15:24.582Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a6b90b512b284fb46506330",
+      "subCategoryCode": "SUB006",
+      "name": "Delux",
+      "category": "6a605f478a77fa3512a6091e",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-07-30T17:58:13.091Z",
+      "updatedAt": "2026-07-30T17:58:13.091Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a6b910b12b284fb46506333",
+      "subCategoryCode": "SUB007",
+      "name": "Water Delux",
+      "category": "6a6b90f012b284fb46506332",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-07-30T17:59:39.770Z",
+      "updatedAt": "2026-07-30T17:59:39.770Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a6de23136e89ed812061fdc",
+      "subCategoryCode": "SUB008",
+      "name": "Local Cheap Free",
+      "category": "6a6de21836e89ed812061fdb",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-08-01T12:10:25.465Z",
+      "updatedAt": "2026-08-01T12:10:25.465Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a75c5ae90462b9b80022188",
+      "subCategoryCode": "SUB009",
+      "name": "Premium Chain",
+      "category": "6a75c31553f685d9ccdea341",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-08-07T11:46:54.618Z",
+      "updatedAt": "2026-08-07T11:46:54.618Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a8094f25f6d24076b692447",
+      "subCategoryCode": "SUB010",
+      "name": "tyre",
+      "category": "6a605f668a77fa3512a6091f",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-08-15T16:33:54.748Z",
+      "updatedAt": "2026-08-15T16:33:54.748Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a847a47031caf3eb01ebf0a",
+      "subCategoryCode": "SUB011",
+      "name": "local Bell",
+      "category": "6a6b888f2f6431c37118f056",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-08-18T15:29:11.862Z",
+      "updatedAt": "2026-08-18T15:29:11.862Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a6b6e1fad69c70a10b83528",
+      "subCategoryCode": "SUBCAT-000002",
+      "name": "Crown Rocket",
+      "category": "6a605954dd2e725d5cf85866",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-07-30T15:30:39.658Z",
+      "updatedAt": "2026-07-30T15:30:39.658Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a6b7084ad69c70a10b8352b",
+      "subCategoryCode": "SUBCAT-000003",
+      "name": "New Gear",
+      "category": "6a605954dd2e725d5cf85866",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-07-30T15:40:52.083Z",
+      "updatedAt": "2026-07-30T15:40:52.083Z",
+      "__v": 0
+    },
+    {
+      "_id": "6a6b73b5687c9127f3d0e98c",
+      "subCategoryCode": "SUBCAT-000004",
+      "name": "Hero Chain",
+      "category": "6a75c31553f685d9ccdea341",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-07-30T15:54:29.559Z",
+      "updatedAt": "2026-12-20T06:24:37.677Z",
+      "__v": 0,
+      "businessId": "6a64e270d5255ec23faeec6c"
+    },
+    {
+      "_id": "6a6b8af20692f4aa9c0e1578",
+      "subCategoryCode": "SUBCAT-000005",
+      "name": "New Bell",
+      "category": "6a6b888f2f6431c37118f056",
+      "description": "",
+      "image": "",
+      "isActive": true,
+      "createdBy": "6a4e039ddb52c4dba3b0dcd1",
+      "updatedBy": null,
+      "createdAt": "2026-07-30T17:33:38.251Z",
+      "updatedAt": "2026-07-30T17:33:38.251Z",
+      "__v": 0
+    }
+  ],
+  "parentRelationships": [
+    {
+      "subCategoryId": "6a605ffc8a77fa3512a60921",
+      "parentCategoryId": "6a605f798a77fa3512a60920",
+      "parentCategoryCode": "CAT005"
+    },
+    {
+      "subCategoryId": "6a6b6e1fad69c70a10b83528",
+      "parentCategoryId": "6a605954dd2e725d5cf85866",
+      "parentCategoryCode": "CAT002"
+    },
+    {
+      "subCategoryId": "6a6b90b512b284fb46506330",
+      "parentCategoryId": "6a605f478a77fa3512a6091e",
+      "parentCategoryCode": "CAT003"
+    },
+    {
+      "subCategoryId": "6a6b73b5687c9127f3d0e98c",
+      "parentCategoryId": "6a75c31553f685d9ccdea341",
+      "parentCategoryCode": "CAT009"
+    },
+    {
+      "subCategoryId": "6a6de23136e89ed812061fdc",
+      "parentCategoryId": "6a6de21836e89ed812061fdb",
+      "parentCategoryCode": "CAT008"
+    },
+    {
+      "subCategoryId": "6a6b8af20692f4aa9c0e1578",
+      "parentCategoryId": "6a6b888f2f6431c37118f056",
+      "parentCategoryCode": "CAT-000006"
+    },
+    {
+      "subCategoryId": "6a6b7084ad69c70a10b8352b",
+      "parentCategoryId": "6a605954dd2e725d5cf85866",
+      "parentCategoryCode": "CAT002"
+    },
+    {
+      "subCategoryId": "6a75c5ae90462b9b80022188",
+      "parentCategoryId": "6a75c31553f685d9ccdea341",
+      "parentCategoryCode": "CAT009"
+    },
+    {
+      "subCategoryId": "6a6b910b12b284fb46506333",
+      "parentCategoryId": "6a6b90f012b284fb46506332",
+      "parentCategoryCode": "CAT007"
+    },
+    {
+      "subCategoryId": "6a847a47031caf3eb01ebf0a",
+      "parentCategoryId": "6a6b888f2f6431c37118f056",
+      "parentCategoryCode": "CAT-000006"
+    },
+    {
+      "subCategoryId": "6a8094f25f6d24076b692447",
+      "parentCategoryId": "6a605f668a77fa3512a6091f",
+      "parentCategoryCode": "CAT004"
+    }
+  ]
+}

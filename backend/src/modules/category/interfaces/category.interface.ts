@@ -1,6 +1,8 @@
 import { Document, Types } from "mongoose";
 
 export interface ICategory extends Document {
+  businessId: Types.ObjectId;
+
   categoryCode: string;
 
   name: string;

@@ -3,6 +3,8 @@ import { Types } from "mongoose";
 export interface ISubCategory {
   _id?: Types.ObjectId;
 
+  businessId: Types.ObjectId;
+
   subCategoryCode: string;
 
   name: string;
@@ -19,9 +21,6 @@ export interface ISubCategory {
 
   updatedBy?: Types.ObjectId | null;
 
-  /**
-   * Virtual field populated from Product collection.
-   */
   productCount?: number;
 
   createdAt?: Date;

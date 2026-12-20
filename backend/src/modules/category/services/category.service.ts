@@ -1,12 +1,19 @@
 import { Types } from "mongoose";
 
 import CategoryRepository from "../repositories/category.repository.js";
+
 import { generateSequenceCode } from "../../../common/utils/generate-code.js";
 
 import type {
   CreateCategoryDto,
   UpdateCategoryDto,
 } from "../validators/category.validator.js";
+
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+
+/* -------------------------------------------------------------------------- */
+/* TYPES                                                                      */
+/* -------------------------------------------------------------------------- */
 
 interface CategoryQuery {
   page?: number;
@@ -17,22 +24,30 @@ interface CategoryQuery {
   isActive?: boolean;
 }
 
+type CreateCategoryInput = Omit<CreateCategoryDto, "categoryCode">;
+
+type UpdateCategoryInput = Omit<UpdateCategoryDto, "categoryCode">;
+
+/* -------------------------------------------------------------------------- */
+/* SERVICE                                                                    */
+/* -------------------------------------------------------------------------- */
+
 class CategoryService {
   /* ------------------------------------------------------------------------ */
   /* CREATE                                                                   */
   /* ------------------------------------------------------------------------ */
 
-  async create(data: CreateCategoryDto, userId: string) {
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
-    }
-
+  async create(data: CreateCategoryInput, workspace: BusinessWorkspace) {
     const categoryCode = await this.generateCategoryCode();
 
     return CategoryRepository.create({
       ...data,
+
       categoryCode,
-      createdBy: new Types.ObjectId(userId),
+
+      businessId: new Types.ObjectId(workspace.businessId),
+
+      createdBy: new Types.ObjectId(workspace.userId),
     });
   }
 
@@ -40,19 +55,19 @@ class CategoryService {
   /* GET ALL                                                                  */
   /* ------------------------------------------------------------------------ */
 
-  async getAll(query: CategoryQuery) {
-    return CategoryRepository.findAll({
+  async getAll(query: CategoryQuery, businessId: string) {
+    return CategoryRepository.findAll(businessId, {
       page: query.page ?? 1,
 
       limit: query.limit ?? 20,
 
       search: query.search?.trim() || undefined,
 
-      sort: query.sort,
+      sort: query.sort ?? "name",
 
       order: query.order ?? "asc",
 
-      isActive: query.isActive !== undefined ? query.isActive : undefined,
+      isActive: query.isActive,
     });
   }
 
@@ -60,18 +75,60 @@ class CategoryService {
   /* GET BY ID                                                                */
   /* ------------------------------------------------------------------------ */
 
-  async getById(id: string) {
+  async getById(id: string, businessId: string) {
     if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid category id.");
+      return null;
     }
 
-    const category = await CategoryRepository.findById(id);
+    return CategoryRepository.findByIdInBusiness(id, businessId);
+  }
 
-    if (!category) {
-      throw new Error("Category not found.");
+  /* ------------------------------------------------------------------------ */
+  /* UPDATE                                                                   */
+  /* ------------------------------------------------------------------------ */
+
+  async update(
+    id: string,
+    data: UpdateCategoryInput,
+    workspace: BusinessWorkspace,
+  ) {
+    if (!Types.ObjectId.isValid(id)) {
+      return null;
     }
 
-    return category;
+    return CategoryRepository.updateInBusiness(
+      id,
+
+      workspace.businessId,
+
+      {
+        ...data,
+
+        updatedBy: new Types.ObjectId(workspace.userId),
+      },
+    );
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* SOFT DELETE                                                              */
+  /* ------------------------------------------------------------------------ */
+
+  async delete(id: string, workspace: BusinessWorkspace) {
+    if (!Types.ObjectId.isValid(id)) {
+      return null;
+    }
+
+    return CategoryRepository.updateInBusiness(
+      id,
+
+      workspace.businessId,
+
+      {
+        isActive: false,
+
+        updatedBy: new Types.ObjectId(workspace.userId),
+      },
+    );
   }
 
   /* ------------------------------------------------------------------------ */
@@ -83,65 +140,9 @@ class CategoryService {
 
     return generateSequenceCode(
       categories.map((item) => item.categoryCode),
+
       "CAT",
     );
-  }
-
-  /* ------------------------------------------------------------------------ */
-  /* UPDATE                                                                   */
-  /* ------------------------------------------------------------------------ */
-
-  async update(id: string, data: UpdateCategoryDto, userId: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid category id.");
-    }
-
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
-    }
-
-    const category = await CategoryRepository.findById(id);
-
-    if (!category) {
-      throw new Error("Category not found.");
-    }
-
-    return CategoryRepository.update(id, {
-      ...data,
-      updatedBy: new Types.ObjectId(userId),
-    });
-  }
-
-  /* ------------------------------------------------------------------------ */
-  /* DELETE                                                                   */
-  /* ------------------------------------------------------------------------ */
-
-  async delete(id: string, userId: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid category id.");
-    }
-
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
-    }
-
-    const category = await CategoryRepository.findById(id);
-
-    if (!category) {
-      throw new Error("Category not found.");
-    }
-
-    /*
-     * Soft delete.
-     *
-     * We keep the category in the database but
-     * mark it inactive so existing products and
-     * historical records are not broken.
-     */
-    return CategoryRepository.update(id, {
-      isActive: false,
-      updatedBy: new Types.ObjectId(userId),
-    });
   }
 }
 

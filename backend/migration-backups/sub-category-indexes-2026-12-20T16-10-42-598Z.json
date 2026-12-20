@@ -1,0 +1,45 @@
+{
+  "createdAt": "2026-12-20T16:10:42.599Z",
+  "collection": "subcategories",
+  "totalRecords": 11,
+  "indexes": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "category": 1,
+        "name": 1
+      },
+      "name": "category_1_name_1",
+      "unique": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "category": 1
+      },
+      "name": "category_1"
+    },
+    {
+      "v": 2,
+      "key": {
+        "isActive": 1
+      },
+      "name": "isActive_1"
+    },
+    {
+      "v": 2,
+      "key": {
+        "subCategoryCode": 1
+      },
+      "name": "subCategoryCode_1",
+      "unique": true
+    }
+  ]
+}
