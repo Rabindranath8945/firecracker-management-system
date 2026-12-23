@@ -1,26 +1,51 @@
 import multer from "multer";
 
+import { excelFileFilter } from "../../uploads/utils/file-filter.js";
+
+/* ========================================================================== */
+/* EXCEL UPLOAD LIMITS                                                        */
+/* ========================================================================== */
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+const MAX_FILES = 1;
+
+const MAX_FIELDS = 10;
+
+const MAX_FIELD_SIZE = 64 * 1024;
+
+/* ========================================================================== */
+/* MEMORY STORAGE                                                             */
+/* ========================================================================== */
+
 const storage = multer.memoryStorage();
+
+/* ========================================================================== */
+/* EXCEL UPLOAD MIDDLEWARE                                                    */
+/* ========================================================================== */
 
 const excelUploadMiddleware = multer({
   storage,
 
+  fileFilter: excelFileFilter,
+
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10 MB
-  },
+    fileSize: MAX_FILE_SIZE,
 
-  fileFilter: (_req, file, cb) => {
-    const allowedMimeTypes = [
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "application/vnd.ms-excel",
-    ];
+    files: MAX_FILES,
 
-    if (allowedMimeTypes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Only Excel (.xlsx, .xls) files are allowed."));
-    }
+    fields: MAX_FIELDS,
+
+    fieldSize: MAX_FIELD_SIZE,
+
+    fieldNameSize: 100,
+
+    parts: MAX_FILES + MAX_FIELDS,
   },
 });
+
+/* ========================================================================== */
+/* EXPORT                                                                     */
+/* ========================================================================== */
 
 export default excelUploadMiddleware;

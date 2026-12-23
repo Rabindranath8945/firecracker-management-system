@@ -1,51 +1,149 @@
 import { Router } from "express";
 
 import ProductController from "../controllers/product.controller.js";
+
 import { authenticate } from "../../auth/middleware/auth.middleware.js";
+
+import { requireBusinessWorkspace } from "../../business/middleware/business-workspace.middleware.js";
+
 import { productUpload } from "../../../common/uploads/index.js";
+
 import { excelUploadMiddleware } from "../../../common/excel/index.js";
+
+/* ========================================================================== */
+/* ROUTER                                                                     */
+/* ========================================================================== */
 
 const router = Router();
 
-/**
- * Product Routes
- */
+/* ========================================================================== */
+/* AUTHENTICATION                                                             */
+/* ========================================================================== */
+
+router.use(authenticate);
+
+/* ========================================================================== */
+/* BUSINESS ACCESS MIDDLEWARE                                                 */
+/* ========================================================================== */
+
+const requireProductReadAccess = requireBusinessWorkspace();
+
+const requireProductWriteAccess = requireBusinessWorkspace("PRODUCTS");
+
+/* ========================================================================== */
+/* CREATE PRODUCT                                                             */
+/* ========================================================================== */
 
 router.post(
   "/",
-  authenticate,
-  ProductController.create.bind(ProductController),
+
+  requireProductWriteAccess,
+
+  ProductController.create,
 );
 
-router.get("/", authenticate, ProductController.getAll.bind(ProductController));
-router.get("/export", authenticate, ProductController.exportExcel);
+/* ========================================================================== */
+/* GET ALL PRODUCTS                                                           */
+/* ========================================================================== */
+
+router.get(
+  "/",
+
+  requireProductReadAccess,
+
+  ProductController.getAll,
+);
+
+/* ========================================================================== */
+/* EXPORT PRODUCTS                                                            */
+/* ========================================================================== */
+
+router.get(
+  "/export",
+
+  requireProductWriteAccess,
+
+  ProductController.exportExcel,
+);
+
+/* ========================================================================== */
+/* IMPORT PRODUCTS                                                            */
+/* ========================================================================== */
+
 router.post(
   "/import",
-  authenticate,
+
+  requireProductWriteAccess,
+
   excelUploadMiddleware.single("file"),
+
   ProductController.importExcel,
 );
+
+/* ========================================================================== */
+/* UPLOAD PRODUCT IMAGE                                                       */
+/* ========================================================================== */
+
 router.post(
   "/upload",
-  authenticate,
+
+  requireProductWriteAccess,
+
   productUpload.single("image"),
+
   ProductController.uploadImage,
 );
 
-router.get("/next-code", authenticate, ProductController.getNextCode);
+/* ========================================================================== */
+/* GET NEXT PRODUCT CODE                                                      */
+/* ========================================================================== */
+
+router.get(
+  "/next-code",
+
+  requireProductWriteAccess,
+
+  ProductController.getNextCode,
+);
+
+/* ========================================================================== */
+/* GET PRODUCT BY ID                                                          */
+/* ========================================================================== */
 
 router.get(
   "/:id",
-  authenticate,
-  ProductController.getById.bind(ProductController),
+
+  requireProductReadAccess,
+
+  ProductController.getById,
 );
+
+/* ========================================================================== */
+/* UPDATE PRODUCT                                                             */
+/* ========================================================================== */
 
 router.put(
   "/:id",
-  authenticate,
-  ProductController.update.bind(ProductController),
+
+  requireProductWriteAccess,
+
+  ProductController.update,
 );
 
-router.delete("/:id", authenticate, ProductController.delete);
+/* ========================================================================== */
+/* DELETE PRODUCT                                                             */
+/* ========================================================================== */
+
+router.delete(
+  "/:id",
+
+  requireProductWriteAccess,
+
+  ProductController.delete,
+);
+
+/* ========================================================================== */
+/* EXPORT                                                                     */
+/* ========================================================================== */
 
 export default router;

@@ -1,46 +1,68 @@
-import { Types } from "mongoose";
-
+import { Types, type ClientSession } from "mongoose";
 import SupplierPayment from "../models/supplier-payment.model.js";
 import type { ISupplierPayment } from "../interfaces/supplier-payment.interface.js";
+import type { SupplierPaymentType } from "../constants/supplier-payment.constants.js";
 
-interface SupplierPaymentQueryOptions {
+export interface SupplierPaymentQueryOptions {
   supplier?: string;
-  paymentType?: "CURRENT_PURCHASE" | "PREVIOUS_DUE";
+  paymentType?: SupplierPaymentType;
   fromDate?: Date;
   toDate?: Date;
   isActive?: boolean;
 }
 
 class SupplierPaymentRepository {
-  /* ---------------------------------------------------------------------- */
-  /* CREATE                                                                 */
-  /* ---------------------------------------------------------------------- */
-
-  async create(data: Partial<ISupplierPayment>) {
-    return SupplierPayment.create(data);
+  private scope(businessId?: string) {
+    // The old purchase workflow still compiles but can never write unscoped.
+    if (typeof businessId !== "string" || !Types.ObjectId.isValid(businessId))
+      throw new Error("Verified payment business scope required.");
+    return { businessId: new Types.ObjectId(businessId) };
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* FIND BY ID                                                             */
-  /* ---------------------------------------------------------------------- */
+  async create(
+    data: Partial<ISupplierPayment>,
+    businessId?: string,
+    session?: ClientSession,
+  ) {
+    const scope = this.scope(businessId);
+    if (!session?.inTransaction())
+      throw new Error("Active payment transaction required.");
+    const [payment] = await SupplierPayment.create([{ ...data, ...scope }], {
+      session,
+    });
+    if (!payment) throw new Error("Supplier payment could not be created.");
+    return payment;
+  }
 
-  async findById(id: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      return null;
-    }
+  async findRawById(id: string, businessId: string, session?: ClientSession) {
+    if (!Types.ObjectId.isValid(id)) return null;
+    const query = SupplierPayment.findOne({
+      ...this.scope(businessId),
+      _id: id,
+    });
+    if (session) query.session(session);
+    return query.exec();
+  }
 
-    return SupplierPayment.findById(id)
-      .populate("supplier", "supplierCode name mobile")
-      .populate("referencePurchase", "purchaseNo invoiceNo grandTotal")
+  async findById(id: string, businessId: string) {
+    if (!Types.ObjectId.isValid(id)) return null;
+    const scope = this.scope(businessId);
+    return SupplierPayment.findOne({ ...scope, _id: id })
+      .populate({
+        path: "supplier",
+        match: scope,
+        select: "supplierCode name mobile",
+      })
+      .populate({
+        path: "referencePurchase",
+        match: scope,
+        select: "purchaseNo invoiceNo grandTotal",
+      })
       .lean()
       .exec();
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* FIND ALL                                                               */
-  /* ---------------------------------------------------------------------- */
-
-  async findAll(options: SupplierPaymentQueryOptions = {}) {
+  async findAll(options: SupplierPaymentQueryOptions, businessId: string) {
     const {
       supplier,
       paymentType,
@@ -48,120 +70,109 @@ class SupplierPaymentRepository {
       toDate,
       isActive = true,
     } = options;
-
-    const query: Record<string, unknown> = {
-      isActive,
-    };
-
-    /* -------------------------------------------------------------------- */
-    /* Supplier                                                             */
-    /* -------------------------------------------------------------------- */
-
-    if (supplier && Types.ObjectId.isValid(supplier)) {
+    const scope = this.scope(businessId);
+    const query: Record<string, unknown> = { ...scope, isActive };
+    if (supplier !== undefined) {
+      if (!Types.ObjectId.isValid(supplier))
+        throw new Error("Invalid supplier id.");
       query.supplier = new Types.ObjectId(supplier);
     }
-
-    /* -------------------------------------------------------------------- */
-    /* Payment Type                                                          */
-    /* -------------------------------------------------------------------- */
-
-    if (paymentType) {
-      query.paymentType = paymentType;
-    }
-
-    /* -------------------------------------------------------------------- */
-    /* Date Range                                                            */
-    /* -------------------------------------------------------------------- */
-
+    if (paymentType) query.paymentType = paymentType;
     if (fromDate || toDate) {
+      if (
+        (fromDate && !Number.isFinite(fromDate.getTime())) ||
+        (toDate && !Number.isFinite(toDate.getTime())) ||
+        (fromDate && toDate && fromDate > toDate)
+      )
+        throw new Error("Invalid payment date range.");
       const paymentDate: Record<string, Date> = {};
-
-      if (fromDate) {
-        paymentDate.$gte = fromDate;
-      }
-
-      if (toDate) {
-        paymentDate.$lte = toDate;
-      }
-
+      if (fromDate) paymentDate.$gte = fromDate;
+      if (toDate) paymentDate.$lte = toDate;
       query.paymentDate = paymentDate;
     }
-
     return SupplierPayment.find(query)
-      .populate("supplier", "supplierCode name mobile")
-      .populate("referencePurchase", "purchaseNo invoiceNo grandTotal")
-      .sort({
-        paymentDate: -1,
-        createdAt: -1,
+      .populate({
+        path: "supplier",
+        match: scope,
+        select: "supplierCode name mobile",
       })
+      .populate({
+        path: "referencePurchase",
+        match: scope,
+        select: "purchaseNo invoiceNo grandTotal",
+      })
+      .sort({ paymentDate: -1, createdAt: -1, _id: 1 })
       .lean()
       .exec();
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* GET SUPPLIER PAYMENT TOTAL                                             */
-  /* ---------------------------------------------------------------------- */
-
   async getTotalBySupplier(
     supplierId: string,
-    paymentType?: "CURRENT_PURCHASE" | "PREVIOUS_DUE",
+    businessId: string,
+    paymentType?: SupplierPaymentType,
   ) {
-    if (!Types.ObjectId.isValid(supplierId)) {
+    if (!Types.ObjectId.isValid(supplierId))
       throw new Error("Invalid supplier id.");
-    }
-
-    const match: Record<string, unknown> = {
+    const match = {
+      ...this.scope(businessId),
       supplier: new Types.ObjectId(supplierId),
       isActive: true,
+      ...(paymentType ? { paymentType } : {}),
     };
-
-    if (paymentType) {
-      match.paymentType = paymentType;
-    }
-
-    const result = await SupplierPayment.aggregate([
-      {
-        $match: match,
-      },
-      {
-        $group: {
-          _id: null,
-          total: {
-            $sum: "$amount",
-          },
-        },
-      },
+    const result = await SupplierPayment.aggregate<{ total: number }>([
+      { $match: match },
+      { $group: { _id: null, total: { $sum: "$amount" } } },
     ]);
-
-    return Number(result[0]?.total ?? 0);
+    return (
+      Math.round((Number(result[0]?.total ?? 0) + Number.EPSILON) * 100) / 100
+    );
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* UPDATE                                                                 */
-  /* ---------------------------------------------------------------------- */
-
-  async update(id: string, data: Partial<ISupplierPayment>) {
-    return SupplierPayment.findByIdAndUpdate(id, data, {
-      new: true,
-      runValidators: true,
-    });
+  async update(
+    id: string,
+    data: Partial<ISupplierPayment>,
+    businessId: string,
+    session: ClientSession,
+  ) {
+    if (!session.inTransaction())
+      throw new Error("Active payment transaction required.");
+    if (!Types.ObjectId.isValid(id)) return null;
+    const allowed = [
+      "amount",
+      "paymentMethod",
+      "paymentDate",
+      "notes",
+      "updatedBy",
+    ] as const;
+    const changes = Object.fromEntries(
+      allowed
+        .filter((key) => data[key] !== undefined)
+        .map((key) => [key, data[key]]),
+    );
+    return SupplierPayment.findOneAndUpdate(
+      { ...this.scope(businessId), _id: id, isActive: true },
+      { $set: changes },
+      { session, new: true, runValidators: true },
+    );
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* DELETE / SOFT DELETE                                                   */
-  /* ---------------------------------------------------------------------- */
-
-  async delete(id: string) {
-    return SupplierPayment.findByIdAndUpdate(
-      id,
+  async delete(
+    id: string,
+    userId: string,
+    businessId: string,
+    session: ClientSession,
+  ) {
+    if (!session.inTransaction())
+      throw new Error("Active payment transaction required.");
+    if (!Types.ObjectId.isValid(id) || !Types.ObjectId.isValid(userId))
+      throw new Error("Invalid identifier.");
+    return SupplierPayment.findOneAndUpdate(
+      { ...this.scope(businessId), _id: id, isActive: true },
       {
-        isActive: false,
+        $set: { isActive: false, updatedBy: new Types.ObjectId(userId) },
       },
-      {
-        new: true,
-      },
+      { session, new: true, runValidators: true },
     );
   }
 }
-
 export default new SupplierPaymentRepository();

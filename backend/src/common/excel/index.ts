@@ -1,4 +1,7 @@
-export { default as excelService } from "./services/excel.service.js";
+export {
+  default as excelService,
+  ExcelServiceError,
+} from "./services/excel.service.js";
 
 export { default as excelUploadMiddleware } from "./middleware/excel-upload.middleware.js";
 

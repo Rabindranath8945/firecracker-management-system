@@ -1,12 +1,10 @@
-import { Types } from "mongoose";
-
+import { Types, type ClientSession } from "mongoose";
 import Supplier from "../models/supplier.model.js";
 import Purchase from "../../purchase/models/purchase.model.js";
-import SupplierPayment from "../../supplier/models/supplier-payment.model.js";
+import SupplierPayment from "../models/supplier-payment.model.js";
+import type { ISupplier } from "../interfaces/supplier.interface.js";
 
-import { ISupplier } from "../interfaces/supplier.interface.js";
-
-interface SupplierQueryOptions {
+export interface SupplierQueryOptions {
   page?: number;
   limit?: number;
   search?: string;
@@ -15,563 +13,359 @@ interface SupplierQueryOptions {
   isActive?: boolean;
 }
 
+interface PurchaseSummary {
+  _id: Types.ObjectId;
+  totalPurchases: number;
+  totalPurchasePaid: number;
+  totalPurchaseDue: number;
+  lastPurchaseDate: Date | null;
+}
+interface PaymentSummary {
+  _id: Types.ObjectId;
+  totalPreviousDuePaid: number;
+}
+const SORT_FIELDS = new Set([
+  "name",
+  "supplierCode",
+  "mobile",
+  "email",
+  "city",
+  "state",
+  "openingBalance",
+  "createdAt",
+  "updatedAt",
+]);
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const code = (value: string) => value.trim().toUpperCase();
+const roundMoney = (value: number) =>
+  Math.round((value + Number.EPSILON) * 100) / 100;
+
 class SupplierRepository {
-  /* ---------------------------------------------------------------------- */
-  /* MONEY                                                                   */
-  /* ---------------------------------------------------------------------- */
-
-  private roundMoney(value: number) {
-    return Math.round((value + Number.EPSILON) * 100) / 100;
+  private scope(businessId?: string) {
+    // Optional only for TWO old call signatures while dependent modules are
+    // corrected; never fall back to an unscoped query.
+    if (typeof businessId !== "string" || !Types.ObjectId.isValid(businessId)) {
+      throw new Error("Verified supplier business scope is required.");
+    }
+    return { businessId: new Types.ObjectId(businessId) };
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* CREATE                                                                  */
-  /* ---------------------------------------------------------------------- */
-
-  async create(data: Partial<ISupplier>) {
-    return Supplier.create(data);
+  async create(data: Partial<ISupplier>, businessId: string) {
+    return Supplier.create({ ...data, ...this.scope(businessId) });
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* FIND                                                                    */
-  /* ---------------------------------------------------------------------- */
-
-  async find() {
-    return Supplier.find();
+  async find(businessId: string) {
+    return Supplier.find(this.scope(businessId));
   }
 
-  async findByName(name: string) {
+  async findByName(name: string, businessId: string) {
     return Supplier.findOne({
-      name: new RegExp(`^${name}$`, "i"),
+      ...this.scope(businessId),
+      name: new RegExp(`^${escapeRegex(name.trim())}$`, "i"),
     });
   }
 
-  async findById(id: string) {
-    return Supplier.findById(id);
+  // The purchase and supplier-payment callers currently omit businessId.
+  // They remain compilable but fail closed until their scoped calls are added.
+  async findById(id: string, businessId?: string) {
+    const scope = this.scope(businessId);
+    if (!Types.ObjectId.isValid(id)) return null;
+    return Supplier.findOne({ ...scope, _id: id });
   }
 
-  async findByCode(supplierCode: string) {
+  async findByCode(supplierCode: string, businessId: string) {
     return Supplier.findOne({
-      supplierCode,
+      ...this.scope(businessId),
+      supplierCode: code(supplierCode),
     });
   }
 
-  async findCodes() {
+  async findCodes(businessId: string) {
     return Supplier.find({
-      supplierCode: {
-        $exists: true,
-        $ne: "",
-      },
+      ...this.scope(businessId),
+      supplierCode: { $exists: true, $ne: "" },
     }).select("supplierCode");
   }
 
-  async findByMobile(mobile: string) {
+  async findByMobile(mobile: string, businessId: string) {
     return Supplier.findOne({
-      mobile,
+      ...this.scope(businessId),
+      mobile: mobile.trim(),
     });
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* BULK LOOKUPS                                                            */
-  /* ---------------------------------------------------------------------- */
-
-  async findByMobiles(mobiles: string[]) {
+  async findByMobiles(mobiles: string[], businessId: string) {
     return Supplier.find({
-      mobile: {
-        $in: mobiles,
-      },
+      ...this.scope(businessId),
+      mobile: { $in: mobiles.map((m) => m.trim()) },
     }).select("mobile");
   }
 
-  async findByCodes(supplierCodes: string[]) {
+  async findByCodes(supplierCodes: string[], businessId: string) {
     return Supplier.find({
-      supplierCode: {
-        $in: supplierCodes,
-      },
+      ...this.scope(businessId),
+      supplierCode: { $in: supplierCodes.map(code) },
     }).select("supplierCode");
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* BUSINESS DATA                                                           */
-  /* ---------------------------------------------------------------------- */
-
+  // For the authorized whole-business reset workflow only, not supplier CRUD.
   async clearBusinessData(businessId: string) {
-    return Supplier.deleteMany({
-      businessId,
-    });
+    return Supplier.deleteMany(this.scope(businessId));
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* BULK CREATE                                                             */
-  /* ---------------------------------------------------------------------- */
-
-  async bulkCreate(suppliers: Partial<ISupplier>[]) {
-    return Supplier.insertMany(suppliers, {
-      ordered: false,
-    });
+  async bulkCreate(suppliers: Partial<ISupplier>[], businessId: string) {
+    const scope = this.scope(businessId);
+    return Supplier.insertMany(
+      suppliers.map((supplier) => ({ ...supplier, ...scope })),
+      { ordered: false },
+    );
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* EXPORT                                                                  */
-  /* ---------------------------------------------------------------------- */
-
-  async findAllForExport() {
-    return Supplier.find({
-      isActive: true,
-    })
-      .sort({
-        name: 1,
-      })
+  async findAllForExport(businessId: string) {
+    return Supplier.find({ ...this.scope(businessId), isActive: true })
+      .sort({ name: 1, _id: 1 })
       .lean()
       .exec();
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* FIND ALL                                                                */
-  /* ---------------------------------------------------------------------- */
+  // A single supplier ledger write serializes concurrent payment transactions.
+  // The purchase workflow must use this same lock when it is corrected.
+  async lockPaymentLedger(
+    id: string,
+    businessId: string,
+    session: ClientSession,
+    requireActive = true,
+  ) {
+    const scope = this.scope(businessId);
+    if (!Types.ObjectId.isValid(id) || !session.inTransaction())
+      throw new Error("Active supplier transaction required.");
+    const result = await Supplier.updateOne(
+      { ...scope, _id: id, ...(requireActive ? { isActive: true } : {}) },
+      { $inc: { __v: 1 } },
+      { session, timestamps: false },
+    );
+    if (result.matchedCount !== 1)
+      throw new Error("Supplier not found or inactive in this business.");
+  }
 
-  async findAll(options: SupplierQueryOptions = {}) {
+  private async balances(
+    businessId: string,
+    supplierIds: Types.ObjectId[],
+    session?: ClientSession,
+  ) {
+    const scope = this.scope(businessId);
+    if (!supplierIds.length)
+      return {
+        purchases: new Map<string, PurchaseSummary>(),
+        payments: new Map<string, PaymentSummary>(),
+      };
+    const purchaseQuery = Purchase.aggregate<PurchaseSummary>([
+      { $match: { ...scope, supplier: { $in: supplierIds }, isActive: true } },
+      {
+        $group: {
+          _id: "$supplier",
+          totalPurchases: { $sum: "$grandTotal" },
+          totalPurchasePaid: { $sum: "$paidAmount" },
+          totalPurchaseDue: { $sum: "$dueAmount" },
+          lastPurchaseDate: { $max: "$purchaseDate" },
+        },
+      },
+    ]);
+    const paymentQuery = SupplierPayment.aggregate<PaymentSummary>([
+      {
+        $match: {
+          ...scope,
+          supplier: { $in: supplierIds },
+          isActive: true,
+          paymentType: "PREVIOUS_DUE",
+        },
+      },
+      {
+        $group: { _id: "$supplier", totalPreviousDuePaid: { $sum: "$amount" } },
+      },
+    ]);
+    // Do not run parallel operations on a transaction session.
+    const [purchases, payments]: [PurchaseSummary[], PaymentSummary[]] = session
+      ? [
+          await purchaseQuery.session(session).exec(),
+          await paymentQuery.session(session).exec(),
+        ]
+      : await Promise.all([purchaseQuery.exec(), paymentQuery.exec()]);
+    return {
+      purchases: new Map(purchases.map((row) => [String(row._id), row])),
+      payments: new Map(payments.map((row) => [String(row._id), row])),
+    };
+  }
+
+  private totals(
+    opening: number,
+    purchase?: PurchaseSummary,
+    payment?: PaymentSummary,
+  ) {
+    const openingBalance = roundMoney(Number(opening ?? 0));
+    const totalPurchases = roundMoney(Number(purchase?.totalPurchases ?? 0));
+    const totalPurchasePaid = roundMoney(
+      Number(purchase?.totalPurchasePaid ?? 0),
+    );
+    const totalPurchaseDue = roundMoney(
+      Number(purchase?.totalPurchaseDue ?? 0),
+    );
+    const previousDuePaid = roundMoney(
+      Number(payment?.totalPreviousDuePaid ?? 0),
+    );
+    // Preserve the verified historical balance formula. CURRENT_PURCHASE
+    // payments are already included in Purchase.paidAmount.
+    const currentDue = roundMoney(
+      Math.max(0, openingBalance + totalPurchaseDue - previousDuePaid),
+    );
+    return {
+      openingBalance,
+      totalPurchases,
+      totalPaid: roundMoney(totalPurchasePaid + previousDuePaid),
+      totalDue: currentDue,
+      currentDue,
+      lastPurchaseDate: purchase?.lastPurchaseDate ?? null,
+    };
+  }
+
+  async findAll(options: SupplierQueryOptions, businessId: string) {
     const {
       page = 1,
       limit = 20,
       search,
-      sort = "createdAt",
-      order = "desc",
+      sort = "name",
+      order = "asc",
       isActive = true,
     } = options;
-
+    const safePage =
+      Number.isSafeInteger(page) && page > 0 ? Math.min(page, 1000000) : 1;
+    const safeLimit =
+      Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 100) : 20;
+    const safeSort = SORT_FIELDS.has(sort) ? sort : "name";
     const query: Record<string, unknown> = {
+      ...this.scope(businessId),
       isActive,
     };
-
-    /* -------------------------------------------------------------------- */
-    /* SEARCH                                                               */
-    /* -------------------------------------------------------------------- */
-
     if (search?.trim()) {
-      const keyword = search.trim();
-
+      const re = new RegExp(escapeRegex(search.trim().slice(0, 120)), "i");
       query.$or = [
-        {
-          supplierCode: new RegExp(keyword, "i"),
-        },
-        {
-          name: new RegExp(keyword, "i"),
-        },
-        {
-          mobile: new RegExp(keyword, "i"),
-        },
-        {
-          email: new RegExp(keyword, "i"),
-        },
+        { supplierCode: re },
+        { name: re },
+        { mobile: re },
+        { email: re },
       ];
     }
-
-    /* -------------------------------------------------------------------- */
-    /* PAGINATION                                                           */
-    /* -------------------------------------------------------------------- */
-
-    const safePage = Math.max(1, page);
-
-    const safeLimit = Math.min(Math.max(1, limit), 100);
-
-    const skip = (safePage - 1) * safeLimit;
-
-    /* -------------------------------------------------------------------- */
-    /* FETCH SUPPLIERS                                                      */
-    /* -------------------------------------------------------------------- */
-
     const [items, total] = await Promise.all([
       Supplier.find(query)
-        .sort({
-          [sort]: order === "asc" ? 1 : -1,
-        })
-        .skip(skip)
+        .sort({ [safeSort]: order === "desc" ? -1 : 1, _id: 1 })
+        .skip((safePage - 1) * safeLimit)
         .limit(safeLimit)
         .lean()
         .exec(),
-
       Supplier.countDocuments(query),
     ]);
-
-    /* -------------------------------------------------------------------- */
-    /* SUPPLIER IDS                                                         */
-    /* -------------------------------------------------------------------- */
-
-    const supplierIds = items.map((supplier) => supplier._id);
-
-    /* -------------------------------------------------------------------- */
-    /* PURCHASE BALANCES                                                    */
-    /* -------------------------------------------------------------------- */
-
-    const purchaseBalances =
-      supplierIds.length > 0
-        ? await Purchase.aggregate([
-            {
-              $match: {
-                supplier: {
-                  $in: supplierIds,
-                },
-
-                isActive: true,
-              },
-            },
-
-            {
-              $group: {
-                _id: "$supplier",
-
-                totalPurchases: {
-                  $sum: "$grandTotal",
-                },
-
-                totalPurchasePaid: {
-                  $sum: "$paidAmount",
-                },
-
-                totalPurchaseDue: {
-                  $sum: "$dueAmount",
-                },
-
-                lastPurchaseDate: {
-                  $max: "$purchaseDate",
-                },
-              },
-            },
-          ])
-        : [];
-
-    /* -------------------------------------------------------------------- */
-    /* PREVIOUS DUE PAYMENTS                                                */
-    /* -------------------------------------------------------------------- */
-
-    const previousDuePayments =
-      supplierIds.length > 0
-        ? await SupplierPayment.aggregate([
-            {
-              $match: {
-                supplier: {
-                  $in: supplierIds,
-                },
-
-                paymentType: "PREVIOUS_DUE",
-
-                isActive: true,
-              },
-            },
-
-            {
-              $group: {
-                _id: "$supplier",
-
-                totalPreviousDuePaid: {
-                  $sum: "$amount",
-                },
-              },
-            },
-          ])
-        : [];
-
-    /* -------------------------------------------------------------------- */
-    /* PURCHASE BALANCE MAP                                                 */
-    /* -------------------------------------------------------------------- */
-
-    const purchaseMap = new Map<
-      string,
-      {
-        totalPurchases: number;
-        totalPurchasePaid: number;
-        totalPurchaseDue: number;
-        lastPurchaseDate: Date | null;
-      }
-    >();
-
-    for (const balance of purchaseBalances) {
-      purchaseMap.set(balance._id.toString(), {
-        totalPurchases: this.roundMoney(Number(balance.totalPurchases ?? 0)),
-
-        totalPurchasePaid: this.roundMoney(
-          Number(balance.totalPurchasePaid ?? 0),
-        ),
-
-        totalPurchaseDue: this.roundMoney(
-          Number(balance.totalPurchaseDue ?? 0),
-        ),
-
-        lastPurchaseDate: balance.lastPurchaseDate ?? null,
-      });
-    }
-
-    /* -------------------------------------------------------------------- */
-    /* PREVIOUS DUE PAYMENT MAP                                             */
-    /* -------------------------------------------------------------------- */
-
-    const previousDueMap = new Map<string, number>();
-
-    for (const payment of previousDuePayments) {
-      previousDueMap.set(
-        payment._id.toString(),
-        this.roundMoney(Number(payment.totalPreviousDuePaid ?? 0)),
-      );
-    }
-
-    /* -------------------------------------------------------------------- */
-    /* ATTACH LIVE BALANCE                                                  */
-    /* -------------------------------------------------------------------- */
-
+    const { purchases, payments } = await this.balances(
+      businessId,
+      items.map((row) => row._id),
+    );
     const enrichedItems = items.map((supplier) => {
-      const supplierId = supplier._id.toString();
-
-      const purchase = purchaseMap.get(supplierId);
-
-      const previousDuePaid = previousDueMap.get(supplierId) ?? 0;
-
-      const openingBalance = this.roundMoney(
-        Number(supplier.openingBalance ?? 0),
+      const key = String(supplier._id);
+      const totals = this.totals(
+        supplier.openingBalance,
+        purchases.get(key),
+        payments.get(key),
       );
-
-      const totalPurchases = this.roundMoney(
-        Number(purchase?.totalPurchases ?? 0),
-      );
-
-      const totalPurchasePaid = this.roundMoney(
-        Number(purchase?.totalPurchasePaid ?? 0),
-      );
-
-      const totalPurchaseDue = this.roundMoney(
-        Number(purchase?.totalPurchaseDue ?? 0),
-      );
-
-      /*
-       * CURRENT_PURCHASE payments are already
-       * included in Purchase.paidAmount.
-       *
-       * Therefore only PREVIOUS_DUE payments
-       * are subtracted separately.
-       */
-
-      const currentDue = this.roundMoney(
-        Math.max(0, openingBalance + totalPurchaseDue - previousDuePaid),
-      );
-
-      const totalPaid = this.roundMoney(totalPurchasePaid + previousDuePaid);
-
-      const totalDue = currentDue;
-
       return {
         ...supplier,
-
-        totalPurchases,
-
-        totalPaid,
-
-        totalDue,
-
-        currentDue,
-
-        lastPurchaseDate: purchase?.lastPurchaseDate ?? undefined,
+        ...totals,
+        openingBalance: supplier.openingBalance,
+        lastPurchaseDate: totals.lastPurchaseDate ?? undefined,
       };
     });
-
-    /* -------------------------------------------------------------------- */
-    /* PAGINATION RESULT                                                    */
-    /* -------------------------------------------------------------------- */
-
     const totalPages = Math.ceil(total / safeLimit);
-
     return {
       items: enrichedItems,
-
       pagination: {
         page: safePage,
         limit: safeLimit,
         total,
         totalPages,
-
         hasNextPage: safePage < totalPages,
-
         hasPreviousPage: safePage > 1,
       },
     };
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* UPDATE                                                                  */
-  /* ---------------------------------------------------------------------- */
-
-  async update(id: string, data: Partial<ISupplier>) {
-    return Supplier.findByIdAndUpdate(id, data, {
-      new: true,
-      runValidators: true,
-    });
+  async update(id: string, data: Partial<ISupplier>, businessId: string) {
+    const scope = this.scope(businessId);
+    if (!Types.ObjectId.isValid(id)) return null;
+    // Never allow ownership, identity, or original audit metadata to change.
+    const allowed = [
+      "supplierCode",
+      "name",
+      "mobile",
+      "alternateMobile",
+      "email",
+      "gstNo",
+      "address",
+      "city",
+      "state",
+      "pinCode",
+      "openingBalance",
+      "notes",
+      "isActive",
+      "updatedBy",
+    ] as const;
+    const changes = Object.fromEntries(
+      allowed
+        .filter((key) => data[key] !== undefined)
+        .map((key) => [key, data[key]]),
+    );
+    return Supplier.findOneAndUpdate(
+      { ...scope, _id: id },
+      { $set: changes },
+      { new: true, runValidators: true },
+    );
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* DELETE                                                                  */
-  /* ---------------------------------------------------------------------- */
-
-  async delete(id: string) {
-    return Supplier.findByIdAndDelete(id);
+  async delete(id: string, businessId: string, userId: string) {
+    if (!Types.ObjectId.isValid(userId)) throw new Error("Invalid user.");
+    return this.update(
+      id,
+      { isActive: false, updatedBy: new Types.ObjectId(userId) },
+      businessId,
+    );
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* SUPPLIER BALANCE                                                        */
-  /* ---------------------------------------------------------------------- */
-
-  async getBalance(id: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid supplier id.");
-    }
-
-    const supplier = await Supplier.findById(id)
+  // Transitional optional signature: fails closed if the caller has not
+  // yet been migrated. All actual balance reads require business scope.
+  async getBalance(id: string, businessId?: string, session?: ClientSession) {
+    const scope = this.scope(businessId);
+    if (!Types.ObjectId.isValid(id)) throw new Error("Invalid supplier id.");
+    const query = Supplier.findOne({ ...scope, _id: id })
       .select("_id supplierCode name openingBalance")
       .lean();
-
-    if (!supplier) {
-      throw new Error("Supplier not found.");
-    }
-
-    /* -------------------------------------------------------------------- */
-    /* PURCHASE TOTALS                                                      */
-    /* -------------------------------------------------------------------- */
-
-    const purchaseResult = await Purchase.aggregate([
-      {
-        $match: {
-          supplier: supplier._id,
-
-          isActive: true,
-        },
-      },
-
-      {
-        $group: {
-          _id: "$supplier",
-
-          totalPurchases: {
-            $sum: "$grandTotal",
-          },
-
-          totalPurchasePaid: {
-            $sum: "$paidAmount",
-          },
-
-          totalPurchaseDue: {
-            $sum: "$dueAmount",
-          },
-
-          lastPurchaseDate: {
-            $max: "$purchaseDate",
-          },
-        },
-      },
-    ]);
-
-    const purchaseTotals = purchaseResult[0] ?? {
-      totalPurchases: 0,
-      totalPurchasePaid: 0,
-      totalPurchaseDue: 0,
-      lastPurchaseDate: null,
-    };
-
-    /* -------------------------------------------------------------------- */
-    /* PREVIOUS DUE PAYMENTS                                                */
-    /* -------------------------------------------------------------------- */
-
-    const paymentResult = await SupplierPayment.aggregate([
-      {
-        $match: {
-          supplier: supplier._id,
-
-          paymentType: "PREVIOUS_DUE",
-
-          isActive: true,
-        },
-      },
-
-      {
-        $group: {
-          _id: "$supplier",
-
-          totalPreviousDuePaid: {
-            $sum: "$amount",
-          },
-        },
-      },
-    ]);
-
-    const paymentTotals = paymentResult[0] ?? {
-      totalPreviousDuePaid: 0,
-    };
-
-    /* -------------------------------------------------------------------- */
-    /* MONEY VALUES                                                         */
-    /* -------------------------------------------------------------------- */
-
-    const openingBalance = this.roundMoney(
-      Number(supplier.openingBalance ?? 0),
+    if (session) query.session(session);
+    const supplier = await query.exec();
+    if (!supplier) throw new Error("Supplier not found.");
+    // scope already validated; use its canonical ObjectId representation.
+    const { purchases, payments } = await this.balances(
+      scope.businessId.toHexString(),
+      [supplier._id],
+      session,
     );
-
-    const totalPurchases = this.roundMoney(
-      Number(purchaseTotals.totalPurchases ?? 0),
-    );
-
-    const totalPurchasePaid = this.roundMoney(
-      Number(purchaseTotals.totalPurchasePaid ?? 0),
-    );
-
-    const totalPurchaseDue = this.roundMoney(
-      Number(purchaseTotals.totalPurchaseDue ?? 0),
-    );
-
-    const totalPreviousDuePaid = this.roundMoney(
-      Number(paymentTotals.totalPreviousDuePaid ?? 0),
-    );
-
-    /* -------------------------------------------------------------------- */
-    /* TOTAL PAID                                                           */
-    /* -------------------------------------------------------------------- */
-
-    const totalPaid = this.roundMoney(totalPurchasePaid + totalPreviousDuePaid);
-
-    /* -------------------------------------------------------------------- */
-    /* CURRENT DUE                                                          */
-    /* -------------------------------------------------------------------- */
-
-    const currentDue = this.roundMoney(
-      Math.max(0, openingBalance + totalPurchaseDue - totalPreviousDuePaid),
-    );
-
-    /* -------------------------------------------------------------------- */
-    /* TOTAL DUE                                                            */
-    /* -------------------------------------------------------------------- */
-
-    const totalDue = currentDue;
-
-    /* -------------------------------------------------------------------- */
-    /* RETURN                                                               */
-    /* -------------------------------------------------------------------- */
-
+    const key = String(supplier._id);
     return {
-      supplierId: supplier._id.toString(),
-
+      supplierId: key,
       supplierCode: supplier.supplierCode,
-
       supplierName: supplier.name,
-
-      openingBalance,
-
-      totalPurchases,
-
-      totalPaid,
-
-      totalDue,
-
-      currentDue,
-
-      lastPurchaseDate: purchaseTotals.lastPurchaseDate ?? null,
+      ...this.totals(
+        supplier.openingBalance,
+        purchases.get(key),
+        payments.get(key),
+      ),
     };
   }
 }
-
 export default new SupplierRepository();

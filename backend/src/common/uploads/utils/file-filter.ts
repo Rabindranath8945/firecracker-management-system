@@ -1,71 +1,142 @@
-import multer from "multer";
+import type multer from "multer";
 
-/* -------------------------------------------------------------------------- */
-/*                               Image Filter                                 */
-/* -------------------------------------------------------------------------- */
+import path from "node:path";
 
-export const imageFileFilter: multer.Options["fileFilter"] = (
-  _req,
-  file,
-  callback,
-) => {
-  const allowedMimeTypes = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/svg+xml",
-  ];
+/* ========================================================================== */
+/* UPLOAD VALIDATION ERROR                                                    */
+/* ========================================================================== */
 
-  if (allowedMimeTypes.includes(file.mimetype)) {
-    callback(null, true);
-    return;
+export class UploadValidationError extends Error {
+  public readonly statusCode = 400;
+
+  constructor(message: string) {
+    super(message);
+
+    this.name = "UploadValidationError";
   }
+}
 
-  callback(new Error("Only JPG, PNG, WEBP and SVG images are allowed."));
-};
+/* ========================================================================== */
+/* IMAGE FILE TYPES                                                           */
+/* ========================================================================== */
 
-/* -------------------------------------------------------------------------- */
-/*                               Excel Filter                                 */
-/* -------------------------------------------------------------------------- */
+const IMAGE_TYPES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["image/jpeg", [".jpg", ".jpeg"]],
 
-export const excelFileFilter: multer.Options["fileFilter"] = (
-  _req,
-  file,
-  callback,
-) => {
-  const allowedMimeTypes = [
-    "application/vnd.ms-excel",
+  ["image/png", [".png"]],
+
+  ["image/webp", [".webp"]],
+]);
+
+/* ========================================================================== */
+/* EXCEL FILE TYPES                                                           */
+/* ========================================================================== */
+
+const EXCEL_TYPES: ReadonlyMap<string, readonly string[]> = new Map([
+  [
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  ];
 
-  if (allowedMimeTypes.includes(file.mimetype)) {
+    [".xlsx"],
+  ],
+]);
+
+/* ========================================================================== */
+/* OCR FILE TYPES                                                             */
+/* ========================================================================== */
+
+const OCR_TYPES: ReadonlyMap<string, readonly string[]> = new Map([
+  ...IMAGE_TYPES,
+
+  ["application/pdf", [".pdf"]],
+]);
+
+/* ========================================================================== */
+/* FILE FILTER FACTORY                                                        */
+/* ========================================================================== */
+
+function createFileFilter(
+  allowedTypes: ReadonlyMap<string, readonly string[]>,
+
+  errorMessage: string,
+): NonNullable<multer.Options["fileFilter"]> {
+  return (_req, file, callback) => {
+    /* ---------------------------------------------------------------------- */
+    /* VALIDATE ORIGINAL FILE NAME                                            */
+    /* ---------------------------------------------------------------------- */
+
+    if (
+      typeof file.originalname !== "string" ||
+      !file.originalname.trim() ||
+      file.originalname.length > 255 ||
+      /[\u0000-\u001F\u007F]/.test(file.originalname)
+    ) {
+      callback(new UploadValidationError("Invalid uploaded filename."));
+
+      return;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* VALIDATE DECLARED MIME TYPE                                            */
+    /* ---------------------------------------------------------------------- */
+
+    const allowedExtensions = allowedTypes.get(file.mimetype);
+
+    if (!allowedExtensions) {
+      callback(new UploadValidationError(errorMessage));
+
+      return;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* VALIDATE FILE EXTENSION                                                */
+    /* ---------------------------------------------------------------------- */
+
+    const extension = path.extname(file.originalname).toLowerCase();
+
+    if (!allowedExtensions.includes(extension)) {
+      callback(
+        new UploadValidationError(
+          "File extension does not match the declared file type.",
+        ),
+      );
+
+      return;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* ACCEPT FILE FOR CONTENT VALIDATION                                     */
+    /* ---------------------------------------------------------------------- */
+
     callback(null, true);
-    return;
-  }
+  };
+}
 
-  callback(new Error("Only Excel (.xls, .xlsx) files are allowed."));
-};
+/* ========================================================================== */
+/* IMAGE FILE FILTER                                                          */
+/* ========================================================================== */
 
-/* -------------------------------------------------------------------------- */
-/*                                OCR Filter                                  */
-/* -------------------------------------------------------------------------- */
+export const imageFileFilter = createFileFilter(
+  IMAGE_TYPES,
 
-export const ocrFileFilter: multer.Options["fileFilter"] = (
-  _req,
-  file,
-  callback,
-) => {
-  const allowedMimeTypes = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "application/pdf",
-  ];
+  "Only JPG, JPEG, PNG and WEBP images are allowed.",
+);
 
-  if (allowedMimeTypes.includes(file.mimetype)) {
-    callback(null, true);
-    return;
-  }
+/* ========================================================================== */
+/* EXCEL FILE FILTER                                                          */
+/* ========================================================================== */
 
-  callback(new Error("Only JPG, PNG, WEBP and PDF files are allowed."));
-};
+export const excelFileFilter = createFileFilter(
+  EXCEL_TYPES,
+
+  "Only Excel (.xlsx) files are allowed.",
+);
+
+/* ========================================================================== */
+/* OCR FILE FILTER                                                            */
+/* ========================================================================== */
+
+export const ocrFileFilter = createFileFilter(
+  OCR_TYPES,
+
+  "Only JPG, JPEG, PNG, WEBP and PDF files are allowed.",
+);

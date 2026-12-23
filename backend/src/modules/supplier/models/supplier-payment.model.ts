@@ -1,98 +1,63 @@
 import { Schema, model } from "mongoose";
-
-import { ISupplierPayment } from "../interfaces/supplier-payment.interface.js";
-
+import type { ISupplierPayment } from "../interfaces/supplier-payment.interface.js";
 import {
   SUPPLIER_PAYMENT_METHODS,
   SUPPLIER_PAYMENT_TYPES,
 } from "../constants/supplier-payment.constants.js";
 
-/* -------------------------------------------------------------------------- */
-/*                          Supplier Payment                                  */
-/* -------------------------------------------------------------------------- */
-
 const supplierPaymentSchema = new Schema<ISupplierPayment>(
   {
+    businessId: {
+      type: Schema.Types.ObjectId,
+      ref: "Business",
+      required: true,
+      immutable: true,
+    },
     supplier: {
       type: Schema.Types.ObjectId,
       ref: "Supplier",
       required: true,
+      immutable: true,
       index: true,
     },
-
-    amount: {
-      type: Number,
-      required: true,
-      min: 0.01,
-    },
-
+    amount: { type: Number, required: true, min: 0.01 },
     paymentMethod: {
       type: String,
       enum: SUPPLIER_PAYMENT_METHODS,
       required: true,
     },
-
     paymentType: {
       type: String,
       enum: SUPPLIER_PAYMENT_TYPES,
       required: true,
+      immutable: true,
     },
-
-    paymentDate: {
-      type: Date,
-      required: true,
-    },
-
+    paymentDate: { type: Date, required: true },
     referencePurchase: {
       type: Schema.Types.ObjectId,
       ref: "Purchase",
+      immutable: true,
     },
-
-    notes: {
-      type: String,
-      trim: true,
-      default: "",
-    },
-
-    isActive: {
-      type: Boolean,
-      default: true,
-    },
-
-    createdBy: {
-      type: Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
-
-    updatedBy: {
-      type: Schema.Types.ObjectId,
-      ref: "User",
-    },
+    notes: { type: String, trim: true, default: "" },
+    isActive: { type: Boolean, default: true },
+    createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    updatedBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
-  {
-    timestamps: true,
-    versionKey: false,
-  },
+  { timestamps: true, versionKey: false },
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                  Indexes                                   */
-/* -------------------------------------------------------------------------- */
-
+// Keep all existing indexes. The new non-unique indexes are additive.
+supplierPaymentSchema.index({ supplier: 1, paymentDate: -1 });
+supplierPaymentSchema.index({ referencePurchase: 1 });
+supplierPaymentSchema.index({ isActive: 1 });
 supplierPaymentSchema.index({
+  businessId: 1,
   supplier: 1,
+  isActive: 1,
   paymentDate: -1,
 });
-
-supplierPaymentSchema.index({
-  referencePurchase: 1,
-});
-
-supplierPaymentSchema.index({
-  isActive: 1,
-});
-
+supplierPaymentSchema.index({ businessId: 1, isActive: 1, paymentDate: -1 });
+supplierPaymentSchema.index({ businessId: 1, referencePurchase: 1 });
 export default model<ISupplierPayment>(
   "SupplierPayment",
   supplierPaymentSchema,
