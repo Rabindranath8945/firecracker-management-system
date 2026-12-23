@@ -1,11 +1,26 @@
 import { Schema, model } from "mongoose";
 
-import { ISubCategory } from "../interfaces/sub-category.interface.js";
+import type { ISubCategory } from "../interfaces/sub-category.interface.js";
+
+/* ========================================================================== */
+/* SCHEMA                                                                     */
+/* ========================================================================== */
 
 const SubCategorySchema = new Schema<ISubCategory>(
   {
     /* ---------------------------------------------------------------------- */
-    /* Sub Category Code                                                      */
+    /* BUSINESS                                                               */
+    /* ---------------------------------------------------------------------- */
+
+    businessId: {
+      type: Schema.Types.ObjectId,
+      ref: "Business",
+      required: true,
+      immutable: true,
+    },
+
+    /* ---------------------------------------------------------------------- */
+    /* SUB CATEGORY CODE                                                      */
     /* ---------------------------------------------------------------------- */
 
     subCategoryCode: {
@@ -17,7 +32,7 @@ const SubCategorySchema = new Schema<ISubCategory>(
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Name                                                                   */
+    /* NAME                                                                   */
     /* ---------------------------------------------------------------------- */
 
     name: {
@@ -27,7 +42,7 @@ const SubCategorySchema = new Schema<ISubCategory>(
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Parent Category                                                        */
+    /* PARENT CATEGORY                                                        */
     /* ---------------------------------------------------------------------- */
 
     category: {
@@ -37,7 +52,7 @@ const SubCategorySchema = new Schema<ISubCategory>(
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Description                                                            */
+    /* DESCRIPTION                                                            */
     /* ---------------------------------------------------------------------- */
 
     description: {
@@ -47,7 +62,7 @@ const SubCategorySchema = new Schema<ISubCategory>(
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Image                                                                  */
+    /* IMAGE                                                                  */
     /* ---------------------------------------------------------------------- */
 
     image: {
@@ -57,7 +72,7 @@ const SubCategorySchema = new Schema<ISubCategory>(
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Status                                                                 */
+    /* STATUS                                                                 */
     /* ---------------------------------------------------------------------- */
 
     isActive: {
@@ -66,7 +81,7 @@ const SubCategorySchema = new Schema<ISubCategory>(
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Audit                                                                  */
+    /* AUDIT                                                                  */
     /* ---------------------------------------------------------------------- */
 
     createdBy: {
@@ -85,10 +100,6 @@ const SubCategorySchema = new Schema<ISubCategory>(
   {
     timestamps: true,
 
-    /* ---------------------------------------------------------------------- */
-    /* Virtuals                                                               */
-    /* ---------------------------------------------------------------------- */
-
     toJSON: {
       virtuals: true,
     },
@@ -106,13 +117,10 @@ const SubCategorySchema = new Schema<ISubCategory>(
 /**
  * Counts products assigned to this sub-category.
  *
- * Product model must contain:
- *
- * subCategory: {
- *   type: Schema.Types.ObjectId,
- *   ref: "SubCategory"
- * }
+ * Business-specific filtering will be enforced
+ * after the Product ownership migration.
  */
+
 SubCategorySchema.virtual("productCount", {
   ref: "Product",
   localField: "_id",
@@ -121,13 +129,15 @@ SubCategorySchema.virtual("productCount", {
 });
 
 /* ========================================================================== */
-/* INDEXES                                                                    */
+/* LEGACY INDEXES                                                             */
 /* ========================================================================== */
 
 /**
- * Prevent duplicate sub-category names
- * inside the same parent category.
+ * Preserve existing indexes until Product,
+ * Import/Export and numbering migration
+ * are completed.
  */
+
 SubCategorySchema.index(
   {
     category: 1,
@@ -138,18 +148,59 @@ SubCategorySchema.index(
   },
 );
 
-/**
- * Faster lookup by parent category.
- */
 SubCategorySchema.index({
   category: 1,
 });
 
-/**
- * Faster active/inactive filtering.
- */
 SubCategorySchema.index({
   isActive: 1,
+});
+
+/* ========================================================================== */
+/* BUSINESS SPECIFIC INDEXES                                                  */
+/* ========================================================================== */
+
+/**
+ * Prevent duplicate sub-category codes
+ * within the same business.
+ */
+
+SubCategorySchema.index(
+  {
+    businessId: 1,
+    subCategoryCode: 1,
+  },
+  {
+    unique: true,
+  },
+);
+
+/**
+ * Prevent duplicate sub-category names
+ * within the same business and parent category.
+ */
+
+SubCategorySchema.index(
+  {
+    businessId: 1,
+    category: 1,
+    name: 1,
+  },
+  {
+    unique: true,
+  },
+);
+
+/**
+ * Optimize business-specific category lookup,
+ * status filtering and alphabetical sorting.
+ */
+
+SubCategorySchema.index({
+  businessId: 1,
+  category: 1,
+  isActive: 1,
+  name: 1,
 });
 
 /* ========================================================================== */

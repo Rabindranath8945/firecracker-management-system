@@ -1,51 +1,113 @@
 import { createWorkbook } from "../utils/workbook.js";
+
 import { createWorksheet } from "../utils/worksheet.js";
 
-import { ExcelExportOptions } from "../types/excel.types.js";
+import type { ExcelExportOptions } from "../types/excel.types.js";
+
+/* ========================================================================== */
+/* EXPORT THEME                                                               */
+/* ========================================================================== */
+
+const ALTERNATE_ROW_BACKGROUND = "FFF8F9FA";
+
+/* ========================================================================== */
+/* EXCEL EXPORTER                                                             */
+/* ========================================================================== */
 
 export async function exportExcel<T>(
   options: ExcelExportOptions<T>,
 ): Promise<Buffer> {
-  const workbook = await createWorkbook();
+  /* ------------------------------------------------------------------------ */
+  /* CREATE WORKBOOK                                                          */
+  /* ------------------------------------------------------------------------ */
+
+  const workbook = createWorkbook({
+    author: options.author ?? "OneHub ERP",
+
+    company: options.company ?? "OneHub ERP",
+
+    title: options.fileName,
+
+    subject: options.sheetName,
+  });
+
+  /* ------------------------------------------------------------------------ */
+  /* CREATE WORKSHEET                                                         */
+  /* ------------------------------------------------------------------------ */
 
   const worksheet = createWorksheet(
     workbook,
+
     options.sheetName,
+
     options.columns,
+
     options.data,
   );
 
+  /* ------------------------------------------------------------------------ */
+  /* FORMAT WORKSHEET DATA                                                    */
+  /* ------------------------------------------------------------------------ */
+
   worksheet.eachRow((row, rowNumber) => {
-    if (rowNumber === 1) return;
+    if (rowNumber === 1) {
+      return;
+    }
 
-    row.eachCell((cell, columnNumber) => {
-      const column = options.columns[columnNumber - 1];
+    row.eachCell(
+      { includeEmpty: true },
 
-      switch (column.type) {
-        case "currency":
-          cell.numFmt = "₹#,##0.00";
-          break;
+      (cell, columnNumber) => {
+        const column = options.columns[columnNumber - 1];
 
-        case "number":
-          cell.numFmt = "#,##0";
-          break;
+        if (!column) {
+          return;
+        }
 
-        case "date":
-          cell.numFmt = "dd-mmm-yyyy hh:mm";
-          break;
-      }
+        /* ------------------------------------------------------------------ */
+        /* COLUMN FORMAT                                                      */
+        /* ------------------------------------------------------------------ */
 
-      if (rowNumber % 2 === 0) {
-        cell.fill = {
-          type: "pattern",
-          pattern: "solid",
-          fgColor: {
-            argb: "FFF8F9FA",
-          },
-        };
-      }
-    });
+        switch (column.type) {
+          case "string":
+            cell.numFmt = "@";
+            break;
+
+          case "currency":
+            cell.numFmt = '"₹"#,##0.00';
+            break;
+
+          case "number":
+            cell.numFmt = "#,##0.########";
+            break;
+
+          case "date":
+            cell.numFmt = "dd-mmm-yyyy hh:mm";
+            break;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* ALTERNATE ROW STYLE                                                */
+        /* ------------------------------------------------------------------ */
+
+        if (rowNumber % 2 === 0) {
+          cell.fill = {
+            type: "pattern",
+
+            pattern: "solid",
+
+            fgColor: {
+              argb: ALTERNATE_ROW_BACKGROUND,
+            },
+          };
+        }
+      },
+    );
   });
+
+  /* ------------------------------------------------------------------------ */
+  /* GENERATE EXCEL BUFFER                                                    */
+  /* ------------------------------------------------------------------------ */
 
   const buffer = await workbook.xlsx.writeBuffer();
 

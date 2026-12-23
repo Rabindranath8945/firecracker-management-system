@@ -1,165 +1,142 @@
-import { Request, Response } from "express";
-
-import SupplierRepository from "../repositories/supplier.repository.js";
+import type { Request, Response } from "express";
 import SupplierService from "../services/supplier.service.js";
-
-import { generateSequenceCode } from "../../../common/utils/generate-code.js";
-
 import { excelService } from "../../../common/excel/index.js";
-import { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
-
+import type { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
 import { transformSupplierRows } from "../excel/supplier-transformer.js";
 import { validateSupplierRows } from "../excel/supplier-validator.js";
 
+function workspaceFor(req: Request, res: Response): BusinessWorkspace | null {
+  if (!req.user?.userId) {
+    res.status(401).json({ success: false, message: "Unauthorized" });
+    return null;
+  }
+  const workspace = res.locals.businessWorkspace as
+    | BusinessWorkspace
+    | undefined;
+  if (
+    !workspace ||
+    workspace.userId !== req.user.userId ||
+    !workspace.businessId ||
+    !workspace.ownerId
+  ) {
+    res
+      .status(403)
+      .json({ success: false, message: "Business access denied." });
+    return null;
+  }
+  return workspace;
+}
+
 class SupplierController {
-  /* ---------------------------------------------------------------------- */
-  /* CREATE                                                                 */
-  /* ---------------------------------------------------------------------- */
-
   create = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    const supplier = await SupplierService.create(req.body, workspace);
+    return res
+      .status(201)
+      .json({
+        success: true,
+        message: "Supplier created successfully.",
+        data: supplier,
       });
-    }
-
-    const suppliers = await SupplierRepository.find();
-
-    const supplierCode = generateSequenceCode(
-      suppliers.map((supplier) => supplier.supplierCode),
-      "SUP",
-    );
-
-    const supplier = await SupplierService.create(
-      {
-        ...req.body,
-        supplierCode,
-      },
-      req.user.userId,
-    );
-
-    return res.status(201).json({
-      success: true,
-      message: "Supplier created successfully.",
-      data: supplier,
-    });
   };
-
-  /* ---------------------------------------------------------------------- */
-  /* GET ALL                                                                */
-  /* ---------------------------------------------------------------------- */
 
   getAll = async (req: Request, res: Response) => {
-    const suppliers = await SupplierService.getAll({
-      page: Number(req.query.page) || 1,
-
-      limit: Number(req.query.limit) || 20,
-
-      search: req.query.search ? String(req.query.search) : undefined,
-
-      sort: req.query.sort ? String(req.query.sort) : undefined,
-
-      order:
-        req.query.order === "asc" || req.query.order === "desc"
-          ? req.query.order
-          : undefined,
-
-      isActive:
-        req.query.isActive !== undefined ? req.query.isActive === "true" : true,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: "Suppliers fetched successfully.",
-      data: suppliers,
-    });
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    const suppliers = await SupplierService.getAll(
+      {
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 20,
+        search:
+          typeof req.query.search === "string" ? req.query.search : undefined,
+        sort: typeof req.query.sort === "string" ? req.query.sort : undefined,
+        order:
+          req.query.order === "asc" || req.query.order === "desc"
+            ? req.query.order
+            : undefined,
+        isActive:
+          req.query.isActive !== undefined
+            ? req.query.isActive === "true"
+            : true,
+      },
+      workspace,
+    );
+    return res
+      .status(200)
+      .json({
+        success: true,
+        message: "Suppliers fetched successfully.",
+        data: suppliers,
+      });
   };
-
-  /* ---------------------------------------------------------------------- */
-  /* GET BY ID                                                              */
-  /* ---------------------------------------------------------------------- */
 
   getById = async (req: Request, res: Response) => {
-    const supplier = await SupplierService.getById(String(req.params.id));
-
-    return res.status(200).json({
-      success: true,
-      message: "Supplier fetched successfully.",
-      data: supplier,
-    });
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    const supplier = await SupplierService.getById(
+      String(req.params.id),
+      workspace,
+    );
+    return res
+      .status(200)
+      .json({
+        success: true,
+        message: "Supplier fetched successfully.",
+        data: supplier,
+      });
   };
-
-  /* ---------------------------------------------------------------------- */
-  /* GET BALANCE                                                             */
-  /* ---------------------------------------------------------------------- */
 
   getBalance = async (req: Request, res: Response) => {
-    const balance = await SupplierService.getBalance(String(req.params.id));
-
-    return res.status(200).json({
-      success: true,
-      message: "Supplier balance fetched successfully.",
-      data: balance,
-    });
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    const balance = await SupplierService.getBalance(
+      String(req.params.id),
+      workspace,
+    );
+    return res
+      .status(200)
+      .json({
+        success: true,
+        message: "Supplier balance fetched successfully.",
+        data: balance,
+      });
   };
 
-  /* ---------------------------------------------------------------------- */
-  /* UPDATE                                                                 */
-  /* ---------------------------------------------------------------------- */
-
   update = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
-
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
     const supplier = await SupplierService.update(
       String(req.params.id),
       req.body,
-      req.user.userId,
+      workspace,
     );
-
-    return res.status(200).json({
-      success: true,
-      message: "Supplier updated successfully.",
-      data: supplier,
-    });
+    return res
+      .status(200)
+      .json({
+        success: true,
+        message: "Supplier updated successfully.",
+        data: supplier,
+      });
   };
-
-  /* ---------------------------------------------------------------------- */
-  /* DELETE                                                                 */
-  /* ---------------------------------------------------------------------- */
 
   delete = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
-
-    await SupplierService.delete(String(req.params.id), req.user.userId);
-
-    return res.status(200).json({
-      success: true,
-      message: "Supplier deleted successfully.",
-    });
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    await SupplierService.delete(String(req.params.id), workspace);
+    return res
+      .status(200)
+      .json({ success: true, message: "Supplier deleted successfully." });
   };
 
-  /* ---------------------------------------------------------------------- */
-  /* EXPORT EXCEL                                                           */
-  /* ---------------------------------------------------------------------- */
-
-  exportExcel = async (_req: Request, res: Response) => {
-    const suppliers = await SupplierService.exportExcel();
-
+  exportExcel = async (req: Request, res: Response) => {
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    const suppliers = await SupplierService.exportExcel(workspace);
     const buffer = await excelService.export({
       fileName: "Suppliers",
       sheetName: "Suppliers",
-
       columns: [
         {
           header: "Supplier Code",
@@ -167,114 +144,56 @@ class SupplierController {
           width: 18,
           type: "string",
         },
-        {
-          header: "Supplier Name",
-          key: "name",
-          width: 30,
-          type: "string",
-        },
-        {
-          header: "Mobile",
-          key: "mobile",
-          width: 18,
-          type: "string",
-        },
+        { header: "Supplier Name", key: "name", width: 30, type: "string" },
+        { header: "Mobile", key: "mobile", width: 18, type: "string" },
         {
           header: "Alternate Mobile",
           key: "alternateMobile",
           width: 18,
           type: "string",
         },
-        {
-          header: "Email",
-          key: "email",
-          width: 30,
-          type: "string",
-        },
-        {
-          header: "GST No",
-          key: "gstNo",
-          width: 20,
-          type: "string",
-        },
-        {
-          header: "Address",
-          key: "address",
-          width: 40,
-          type: "string",
-        },
-        {
-          header: "City",
-          key: "city",
-          width: 20,
-          type: "string",
-        },
-        {
-          header: "State",
-          key: "state",
-          width: 20,
-          type: "string",
-        },
-        {
-          header: "PIN Code",
-          key: "pinCode",
-          width: 12,
-          type: "string",
-        },
+        { header: "Email", key: "email", width: 30, type: "string" },
+        { header: "GST No", key: "gstNo", width: 20, type: "string" },
+        { header: "Address", key: "address", width: 40, type: "string" },
+        { header: "City", key: "city", width: 20, type: "string" },
+        { header: "State", key: "state", width: 20, type: "string" },
+        { header: "PIN Code", key: "pinCode", width: 12, type: "string" },
         {
           header: "Opening Balance",
           key: "openingBalance",
           width: 18,
           type: "currency",
         },
-        {
-          header: "Notes",
-          key: "notes",
-          width: 40,
-          type: "string",
-        },
-        {
-          header: "Created At",
-          key: "createdAt",
-          width: 22,
-          type: "date",
-        },
-        {
-          header: "Updated At",
-          key: "updatedAt",
-          width: 22,
-          type: "date",
-        },
+        { header: "Notes", key: "notes", width: 40, type: "string" },
+        { header: "Status", key: "status", width: 14, type: "string" },
+        { header: "Created At", key: "createdAt", width: 22, type: "date" },
+        { header: "Updated At", key: "updatedAt", width: 22, type: "date" },
       ],
-
-      data: suppliers,
+      data: suppliers.map((supplier) => ({
+        ...supplier,
+        status: supplier.isActive ? "Active" : "Inactive",
+      })),
     });
-
     res.setHeader(
       "Content-Disposition",
       'attachment; filename="Suppliers.xlsx"',
     );
-
     res.setHeader(
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
-
     return res.end(buffer);
   };
 
-  /* ---------------------------------------------------------------------- */
-  /* IMPORT EXCEL                                                           */
-  /* ---------------------------------------------------------------------- */
-
   importExcel = async (req: Request, res: Response) => {
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
     if (!req.file) {
-      return res.status(400).json({
-        success: false,
-        message: "Excel file is required.",
-      });
+      return res
+        .status(400)
+        .json({ success: false, message: "Excel file is required." });
     }
-
+    await SupplierService.assertExcelAllowed(workspace, "import");
     const result = await excelService.import<SupplierExcelRow>(
       req.file,
       {
@@ -295,29 +214,11 @@ class SupplierController {
       transformSupplierRows,
       validateSupplierRows,
     );
-
-    if (!result.success) {
-      return res.status(400).json(result);
-    }
-
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
-
-    const summary = await SupplierService.bulkImport(
-      result.rows,
-      req.user.userId,
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: "Suppliers imported successfully.",
-      summary,
-    });
+    if (!result.success) return res.status(400).json(result);
+    const summary = await SupplierService.bulkImport(result.rows, workspace);
+    return res
+      .status(200)
+      .json({ success: true, message: "Supplier import completed.", summary });
   };
 }
-
 export default new SupplierController();

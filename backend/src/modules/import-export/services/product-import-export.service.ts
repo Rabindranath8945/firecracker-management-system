@@ -1,20 +1,27 @@
-import * as XLSX from "xlsx";
+import type { Express } from "express";
 
-import Product from "../../product/models/product.model.js";
-import Category from "../../category/models/category.model.js";
-import SubCategory from "../../sub-category/models/sub-category.model.js";
+import ProductService from "../../product/services/product.service.js";
+
+import {
+  excelService,
+  ExcelServiceError,
+} from "../../../common/excel/index.js";
+
+import type { ExcelColumn } from "../../../common/excel/index.js";
+
+import type { ProductExcelRow } from "../../../common/excel/types/excel-row.types.js";
+
+import { transformProductRows } from "../../product/excel/product-transformer.js";
+
+import { validateProductRows } from "../../product/excel/product-validator.js";
+
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
 
 import type { ImportResult } from "../types/import-export.types.js";
 
-/* -------------------------------------------------------------------------- */
-/* XLSX UTILS                                                                 */
-/* -------------------------------------------------------------------------- */
-
-const xlsxUtils = XLSX.utils as any;
-
-/* -------------------------------------------------------------------------- */
+/* ========================================================================== */
 /* PRODUCT EXPORT ROW                                                         */
-/* -------------------------------------------------------------------------- */
+/* ========================================================================== */
 
 interface ProductExportRow {
   productCode: string;
@@ -34,121 +41,202 @@ interface ProductExportRow {
   isActive: boolean;
 }
 
-/* -------------------------------------------------------------------------- */
+/* ========================================================================== */
+/* EXCEL COLUMNS                                                              */
+/* ========================================================================== */
+
+const PRODUCT_COLUMNS: ExcelColumn[] = [
+  {
+    header: "productCode",
+    key: "productCode",
+    width: 20,
+    type: "string",
+  },
+  {
+    header: "name",
+    key: "name",
+    width: 35,
+    type: "string",
+  },
+  {
+    header: "barcode",
+    key: "barcode",
+    width: 22,
+    type: "string",
+  },
+  {
+    header: "category",
+    key: "category",
+    width: 25,
+    type: "string",
+  },
+  {
+    header: "subCategory",
+    key: "subCategory",
+    width: 25,
+    type: "string",
+  },
+  {
+    header: "purchasePrice",
+    key: "purchasePrice",
+    width: 18,
+    type: "currency",
+  },
+  {
+    header: "sellingPrice",
+    key: "sellingPrice",
+    width: 18,
+    type: "currency",
+  },
+  {
+    header: "stock",
+    key: "stock",
+    width: 15,
+    type: "number",
+  },
+  {
+    header: "minimumStock",
+    key: "minimumStock",
+    width: 18,
+    type: "number",
+  },
+  {
+    header: "unit",
+    key: "unit",
+    width: 12,
+    type: "string",
+  },
+  {
+    header: "brand",
+    key: "brand",
+    width: 20,
+    type: "string",
+  },
+  {
+    header: "hsnCode",
+    key: "hsnCode",
+    width: 18,
+    type: "string",
+  },
+  {
+    header: "tax",
+    key: "tax",
+    width: 12,
+    type: "number",
+  },
+  {
+    header: "description",
+    key: "description",
+    width: 40,
+    type: "string",
+  },
+  {
+    header: "isActive",
+    key: "isActive",
+    width: 15,
+  },
+];
+
+/* ========================================================================== */
+/* IMPORT COLUMN MAPPING                                                      */
+/* ========================================================================== */
+
+const PRODUCT_COLUMN_MAPPING: Record<string, string> = {
+  productCode: "productCode",
+  name: "name",
+  barcode: "barcode",
+  category: "category",
+  subCategory: "subCategory",
+  purchasePrice: "purchasePrice",
+  sellingPrice: "sellingPrice",
+  stock: "stock",
+  minimumStock: "minimumStock",
+  unit: "unit",
+  brand: "brand",
+  hsnCode: "hsnCode",
+  tax: "tax",
+  description: "description",
+  isActive: "isActive",
+};
+
+/* ========================================================================== */
 /* SERVICE                                                                    */
-/* -------------------------------------------------------------------------- */
+/* ========================================================================== */
 
 class ProductImportExportService {
+  /* ------------------------------------------------------------------------ */
+  /* REFERENCE NAME                                                           */
+  /* ------------------------------------------------------------------------ */
+
+  private getReferenceName(reference: unknown): string {
+    if (
+      reference &&
+      typeof reference === "object" &&
+      "name" in reference &&
+      typeof reference.name === "string"
+    ) {
+      return reference.name;
+    }
+
+    return "";
+  }
+
   /* ------------------------------------------------------------------------ */
   /* EXPORT PRODUCTS                                                          */
   /* ------------------------------------------------------------------------ */
 
-  async exportProducts(userId: string): Promise<Buffer> {
-    if (!userId) {
-      throw new Error("User ID is required.");
-    }
-
-    const products = await Product.find({
-      createdBy: userId,
-      isActive: true,
-    })
-      .populate("category", "name")
-      .populate("subCategory", "name")
-      .lean()
-      .exec();
-
-    const headers = [
-      "productCode",
-      "name",
-      "barcode",
-      "category",
-      "subCategory",
-      "purchasePrice",
-      "sellingPrice",
-      "stock",
-      "minimumStock",
-      "unit",
-      "brand",
-      "hsnCode",
-      "tax",
-      "description",
-      "isActive",
-    ];
+  async exportProducts(workspace: BusinessWorkspace): Promise<Buffer> {
+    const products = await ProductService.exportProducts(
+      {
+        page: 1,
+        limit: 100,
+        sort: "NAME_ASC",
+        isActive: true,
+      },
+      workspace,
+    );
 
     const rows: ProductExportRow[] = products.map((product) => ({
-      productCode: String(product.productCode ?? ""),
+      productCode: product.productCode,
 
-      name: String(product.name ?? ""),
+      name: product.name,
 
-      barcode: String(product.barcode ?? ""),
+      barcode: product.barcode ?? "",
 
-      category:
-        product.category &&
-        typeof product.category === "object" &&
-        "name" in product.category
-          ? String(product.category.name ?? "")
-          : "",
+      category: this.getReferenceName(product.category),
 
-      subCategory:
-        product.subCategory &&
-        typeof product.subCategory === "object" &&
-        "name" in product.subCategory
-          ? String(product.subCategory.name ?? "")
-          : "",
+      subCategory: this.getReferenceName(product.subCategory),
 
-      purchasePrice: Number(product.purchasePrice ?? 0),
+      purchasePrice: product.purchasePrice,
 
-      sellingPrice: Number(product.sellingPrice ?? 0),
+      sellingPrice: product.sellingPrice,
 
-      stock: Number(product.stock ?? 0),
+      stock: product.stock,
 
-      minimumStock: Number(product.minimumStock ?? 0),
+      minimumStock: product.minimumStock,
 
-      unit: String(product.unit ?? "PCS"),
+      unit: product.unit,
 
-      brand: String(product.brand ?? ""),
+      brand: product.brand ?? "",
 
-      hsnCode: String(product.hsnCode ?? ""),
+      hsnCode: product.hsnCode ?? "",
 
-      tax: Number(product.tax ?? 0),
+      tax: product.tax,
 
-      description: String(product.description ?? ""),
+      description: product.description ?? "",
 
-      isActive: Boolean(product.isActive),
+      isActive: product.isActive,
     }));
 
-    const data: unknown[][] = [
-      headers,
+    return excelService.export<ProductExportRow>({
+      fileName: "products.xlsx",
 
-      ...rows.map((row) => [
-        row.productCode,
-        row.name,
-        row.barcode,
-        row.category,
-        row.subCategory,
-        row.purchasePrice,
-        row.sellingPrice,
-        row.stock,
-        row.minimumStock,
-        row.unit,
-        row.brand,
-        row.hsnCode,
-        row.tax,
-        row.description,
-        row.isActive,
-      ]),
-    ];
+      sheetName: "Products",
 
-    const worksheet = xlsxUtils.aoa_to_sheet(data);
+      columns: PRODUCT_COLUMNS,
 
-    const workbook = xlsxUtils.book_new();
-
-    xlsxUtils.book_append_sheet(workbook, worksheet, "Products");
-
-    return XLSX.write(workbook, {
-      type: "buffer",
-      bookType: "xlsx",
-    }) as Buffer;
+      data: rows,
+    });
   }
 
   /* ------------------------------------------------------------------------ */
@@ -156,263 +244,102 @@ class ProductImportExportService {
   /* ------------------------------------------------------------------------ */
 
   async importProducts(
-    userId: string,
+    workspace: BusinessWorkspace,
+
     file: Express.Multer.File,
   ): Promise<ImportResult> {
-    if (!userId) {
-      throw new Error("User ID is required.");
+    if (!file) {
+      throw new ExcelServiceError(400, "Excel file is required.");
     }
 
-    const workbook = XLSX.read(file.buffer, {
-      type: "buffer",
-    });
+    /* ---------------------------------------------------------------------- */
+    /* PARSE AND VALIDATE EXCEL                                               */
+    /* ---------------------------------------------------------------------- */
 
-    const sheetName = workbook.SheetNames[0];
+    const result = await excelService.import<ProductExcelRow>(
+      file,
 
-    if (!sheetName) {
-      throw new Error("Excel file does not contain a worksheet.");
+      PRODUCT_COLUMN_MAPPING,
+
+      transformProductRows,
+
+      validateProductRows,
+
+      {
+        maxRows: 5000,
+
+        requiredFields: [
+          "productCode",
+          "name",
+          "unit",
+          "purchasePrice",
+          "sellingPrice",
+        ],
+      },
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /* VALIDATION FAILURE                                                     */
+    /* ---------------------------------------------------------------------- */
+
+    if (!result.success) {
+      return {
+        entity: "PRODUCT",
+
+        total: result.totalRows,
+
+        imported: 0,
+
+        skipped: 0,
+
+        failed: result.totalRows,
+
+        errors: result.errors.map((error) => ({
+          row: error.row,
+
+          field: error.field,
+
+          message: error.message,
+        })),
+      };
     }
 
-    const worksheet = workbook.Sheets[sheetName];
+    /* ---------------------------------------------------------------------- */
+    /* BUSINESS-SCOPED PRODUCT IMPORT                                         */
+    /* ---------------------------------------------------------------------- */
 
-    if (!worksheet) {
-      throw new Error("Unable to read the worksheet.");
-    }
+    const imported = await ProductService.bulkImport(
+      result.rows,
 
-    const rows = xlsxUtils.sheet_to_json(worksheet) as Record<
-      string,
-      unknown
-    >[];
+      workspace,
+    );
 
-    const result: ImportResult = {
+    /* ---------------------------------------------------------------------- */
+    /* PRESERVE LEGACY RESPONSE STRUCTURE                                     */
+    /* ---------------------------------------------------------------------- */
+
+    return {
       entity: "PRODUCT",
 
-      total: rows.length,
+      total: imported.summary.total,
 
-      imported: 0,
+      imported: imported.summary.imported,
 
-      skipped: 0,
+      skipped: imported.summary.skipped,
 
       failed: 0,
 
-      errors: [],
+      errors: imported.errors.map((error) => ({
+        row: error.row,
+
+        message: error.message,
+      })),
     };
-
-    /* ---------------------------------------------------------------------- */
-    /* PROCESS ROWS                                                           */
-    /* ---------------------------------------------------------------------- */
-
-    for (let index = 0; index < rows.length; index += 1) {
-      const row = rows[index];
-
-      try {
-        const productCode = String(row.productCode ?? "").trim();
-
-        const name = String(row.name ?? "").trim();
-
-        /* ------------------------------------------------------------------ */
-        /* REQUIRED FIELDS                                                    */
-        /* ------------------------------------------------------------------ */
-
-        if (!productCode || !name) {
-          result.failed += 1;
-
-          result.errors.push({
-            row: index + 2,
-            message: "productCode and name are required.",
-          });
-
-          continue;
-        }
-
-        /* ------------------------------------------------------------------ */
-        /* DUPLICATE PRODUCT CODE                                             */
-        /* ------------------------------------------------------------------ */
-
-        const existing = await Product.findOne({
-          productCode,
-        })
-          .select("_id")
-          .lean()
-          .exec();
-
-        if (existing) {
-          result.skipped += 1;
-
-          result.errors.push({
-            row: index + 2,
-
-            message: `Product code "${productCode}" already exists.`,
-          });
-
-          continue;
-        }
-
-        /* ------------------------------------------------------------------ */
-        /* CATEGORY                                                            */
-        /* ------------------------------------------------------------------ */
-
-        let categoryId = undefined;
-
-        const categoryName = String(row.category ?? "").trim();
-
-        if (categoryName) {
-          const category = await Category.findOne({
-            name: categoryName,
-          })
-            .select("_id")
-            .lean()
-            .exec();
-
-          if (!category) {
-            result.failed += 1;
-
-            result.errors.push({
-              row: index + 2,
-
-              field: "category",
-
-              message: `Category "${categoryName}" not found.`,
-            });
-
-            continue;
-          }
-
-          categoryId = category._id;
-        }
-
-        /* ------------------------------------------------------------------ */
-        /* SUB CATEGORY                                                        */
-        /* ------------------------------------------------------------------ */
-
-        let subCategoryId = undefined;
-
-        const subCategoryName = String(row.subCategory ?? "").trim();
-
-        if (subCategoryName) {
-          const subCategory = await SubCategory.findOne({
-            name: subCategoryName,
-
-            ...(categoryId
-              ? {
-                  category: categoryId,
-                }
-              : {}),
-          })
-            .select("_id")
-            .lean()
-            .exec();
-
-          if (!subCategory) {
-            result.failed += 1;
-
-            result.errors.push({
-              row: index + 2,
-
-              field: "subCategory",
-
-              message: `Sub category "${subCategoryName}" not found.`,
-            });
-
-            continue;
-          }
-
-          subCategoryId = subCategory._id;
-        }
-
-        /* ------------------------------------------------------------------ */
-        /* CREATE PRODUCT                                                      */
-        /* ------------------------------------------------------------------ */
-
-        await Product.create({
-          productCode,
-
-          name,
-
-          category: categoryId,
-
-          subCategory: subCategoryId,
-
-          barcode: String(row.barcode ?? "").trim(),
-
-          purchasePrice: parseNumber(row.purchasePrice),
-
-          sellingPrice: parseNumber(row.sellingPrice),
-
-          stock: parseNumber(row.stock),
-
-          minimumStock: parseNumber(row.minimumStock),
-
-          unit: String(row.unit ?? "PCS")
-            .trim()
-            .toUpperCase(),
-
-          brand: String(row.brand ?? "").trim(),
-
-          hsnCode: String(row.hsnCode ?? "")
-            .trim()
-            .toUpperCase(),
-
-          tax: parseNumber(row.tax),
-
-          description: String(row.description ?? "").trim(),
-
-          isActive: parseBoolean(row.isActive),
-
-          createdBy: userId,
-        });
-
-        result.imported += 1;
-      } catch (error) {
-        result.failed += 1;
-
-        result.errors.push({
-          row: index + 2,
-
-          message:
-            error instanceof Error ? error.message : "Unknown import error.",
-        });
-      }
-    }
-
-    return result;
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/* NUMBER PARSER                                                              */
-/* -------------------------------------------------------------------------- */
-
-function parseNumber(value: unknown): number {
-  if (value === undefined || value === null || value === "") {
-    return 0;
-  }
-
-  const number = Number(value);
-
-  if (!Number.isFinite(number) || number < 0) {
-    throw new Error(`Invalid number: ${String(value)}`);
-  }
-
-  return number;
-}
-
-/* -------------------------------------------------------------------------- */
-/* BOOLEAN PARSER                                                             */
-/* -------------------------------------------------------------------------- */
-
-function parseBoolean(value: unknown): boolean {
-  if (value === undefined || value === null || value === "") {
-    return true;
-  }
-
-  if (typeof value === "boolean") {
-    return value;
-  }
-
-  const normalized = String(value).trim().toLowerCase();
-
-  return !["false", "0", "no", "inactive"].includes(normalized);
-}
+/* ========================================================================== */
+/* EXPORT                                                                     */
+/* ========================================================================== */
 
 export default new ProductImportExportService();

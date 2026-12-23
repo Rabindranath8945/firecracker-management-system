@@ -1,183 +1,205 @@
-import type { Request, Response } from "express";
+import type { Request, Response, NextFunction } from "express";
+
+import { ApiError } from "../../../common/errors/ApiErrors.js";
 
 import ImportExportService from "../services/import-export.service.js";
 
 import type { ImportExportEntity } from "../types/import-export.types.js";
 
-const IMPORT_EXPORT_ENTITIES: ImportExportEntity[] = [
-  "PRODUCT",
-  "SALE",
-  "PURCHASE",
-];
+/* ========================================================================== */
+/* SUPPORTED ENTITIES                                                         */
+/* ========================================================================== */
+
+const IMPORT_EXPORT_ENTITIES = new Set<string>(["PRODUCT", "SALE", "PURCHASE"]);
+
+/* ========================================================================== */
+/* CONTROLLER                                                                 */
+/* ========================================================================== */
 
 class ImportExportController {
+  /* ------------------------------------------------------------------------ */
+  /* VALIDATE ENTITY                                                          */
+  /* ------------------------------------------------------------------------ */
+
+  private parseEntity(value: unknown): ImportExportEntity {
+    if (typeof value !== "string") {
+      throw new ApiError(400, "Import/export entity is required.");
+    }
+
+    const entity = value.trim().toUpperCase();
+
+    if (!IMPORT_EXPORT_ENTITIES.has(entity)) {
+      throw new ApiError(400, "Supported entities: PRODUCT, SALE, PURCHASE.");
+    }
+
+    return entity as ImportExportEntity;
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* VALIDATE BUSINESS ID                                                     */
+  /* ------------------------------------------------------------------------ */
+
+  private parseBusinessId(value: unknown): string | undefined {
+    if (value === undefined || value === null || value === "") {
+      return undefined;
+    }
+
+    if (typeof value !== "string") {
+      throw new ApiError(400, "Invalid business ID.");
+    }
+
+    const businessId = value.trim();
+
+    if (!businessId) {
+      return undefined;
+    }
+
+    if (!/^[a-fA-F0-9]{24}$/.test(businessId)) {
+      throw new ApiError(400, "Invalid business ID.");
+    }
+
+    return businessId.toLowerCase();
+  }
+
   /* ------------------------------------------------------------------------ */
   /* IMPORT                                                                   */
   /* ------------------------------------------------------------------------ */
 
-  async importFile(req: Request, res: Response): Promise<void> {
-    try {
-      /* -------------------------------------------------------------------- */
-      /* AUTH                                                                 */
-      /* -------------------------------------------------------------------- */
+  importFile = async (
+    req: Request,
 
+    res: Response,
+
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
       const userId = req.user?.userId;
 
       if (!userId) {
-        res.status(401).json({
-          success: false,
-          message: "Unauthorized.",
-        });
-
-        return;
+        throw new ApiError(401, "Authentication required.");
       }
-
-      /* -------------------------------------------------------------------- */
-      /* FILE                                                                 */
-      /* -------------------------------------------------------------------- */
 
       if (!req.file) {
-        res.status(400).json({
-          success: false,
-          message: "Excel file is required.",
-        });
-
-        return;
+        throw new ApiError(400, "Excel file is required.");
       }
 
-      /* -------------------------------------------------------------------- */
-      /* ENTITY                                                               */
-      /* -------------------------------------------------------------------- */
+      const entity = this.parseEntity(req.body?.entity);
 
-      const entity = String(req.body.entity ?? "")
-        .trim()
-        .toUpperCase() as ImportExportEntity;
+      const bodyBusinessId = this.parseBusinessId(req.body?.businessId);
 
-      if (!IMPORT_EXPORT_ENTITIES.includes(entity)) {
-        res.status(400).json({
-          success: false,
-          message:
-            "Invalid import entity. Supported entities: PRODUCT, SALE, PURCHASE.",
-        });
+      const queryBusinessId = this.parseBusinessId(req.query.businessId);
 
-        return;
+      if (
+        bodyBusinessId &&
+        queryBusinessId &&
+        bodyBusinessId !== queryBusinessId
+      ) {
+        throw new ApiError(400, "Conflicting business IDs.");
       }
-
-      /* -------------------------------------------------------------------- */
-      /* BUSINESS                                                             */
-      /* -------------------------------------------------------------------- */
-
-      const businessId = String(
-        req.body.businessId ?? req.query.businessId ?? "",
-      ).trim();
-
-      /* -------------------------------------------------------------------- */
-      /* IMPORT                                                               */
-      /* -------------------------------------------------------------------- */
 
       const result = await ImportExportService.importFile(
         entity,
+
         userId,
-        businessId || undefined,
+
+        bodyBusinessId ?? queryBusinessId,
+
         req.file,
       );
 
+      /* -------------------------------------------------------------------- */
+      /* NO RECORDS IMPORTED                                                  */
+      /* -------------------------------------------------------------------- */
+
+      if (result.imported === 0) {
+        res.status(400).json({
+          success: false,
+
+          message: "No records were imported.",
+
+          data: result,
+        });
+
+        return;
+      }
+
+      /* -------------------------------------------------------------------- */
+      /* SUCCESS OR PARTIAL SUCCESS                                           */
+      /* -------------------------------------------------------------------- */
+
+      const hasRejectedRows = result.skipped > 0 || result.failed > 0;
+
       res.status(200).json({
         success: true,
-        message: `${entity} imported successfully.`,
+
+        message: hasRejectedRows
+          ? `${entity} imported with rejected records.`
+          : `${entity} imported successfully.`,
+
         data: result,
       });
     } catch (error) {
-      console.error("Import/export import error:", error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to import data.",
-        error: error instanceof Error ? error.message : "Unknown error",
-      });
+      next(error);
     }
-  }
+  };
 
   /* ------------------------------------------------------------------------ */
   /* EXPORT                                                                   */
   /* ------------------------------------------------------------------------ */
 
-  async exportData(req: Request, res: Response): Promise<void> {
-    try {
-      /* -------------------------------------------------------------------- */
-      /* AUTH                                                                 */
-      /* -------------------------------------------------------------------- */
+  exportData = async (
+    req: Request,
 
+    res: Response,
+
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
       const userId = req.user?.userId;
 
       if (!userId) {
-        res.status(401).json({
-          success: false,
-          message: "Unauthorized.",
-        });
-
-        return;
+        throw new ApiError(401, "Authentication required.");
       }
 
-      /* -------------------------------------------------------------------- */
-      /* ENTITY                                                               */
-      /* -------------------------------------------------------------------- */
+      const entity = this.parseEntity(req.query.entity);
 
-      const entity = String(req.query.entity ?? "")
-        .trim()
-        .toUpperCase() as ImportExportEntity;
+      const businessId = this.parseBusinessId(req.query.businessId);
 
-      if (!IMPORT_EXPORT_ENTITIES.includes(entity)) {
-        res.status(400).json({
-          success: false,
-          message:
-            "Invalid export entity. Supported entities: PRODUCT, SALE, PURCHASE.",
-        });
-
-        return;
-      }
-
-      /* -------------------------------------------------------------------- */
-      /* BUSINESS                                                             */
-      /* -------------------------------------------------------------------- */
-
-      const businessId = String(req.query.businessId ?? "").trim();
-
-      /* -------------------------------------------------------------------- */
-      /* EXPORT                                                               */
-      /* -------------------------------------------------------------------- */
-
-      const result = await ImportExportService.exportFile(
+      const buffer = await ImportExportService.exportFile(
         entity,
-        userId,
-        businessId || undefined,
-      );
 
-      /* -------------------------------------------------------------------- */
-      /* RESPONSE                                                             */
-      /* -------------------------------------------------------------------- */
+        userId,
+
+        businessId,
+      );
 
       res.setHeader(
         "Content-Type",
+
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       );
 
       res.setHeader(
         "Content-Disposition",
+
         `attachment; filename="${entity.toLowerCase()}s.xlsx"`,
       );
 
-      res.send(result);
-    } catch (error) {
-      console.error("Import/export export error:", error);
+      res.setHeader(
+        "Cache-Control",
 
-      res.status(500).json({
-        success: false,
-        message: "Failed to export data.",
-        error: error instanceof Error ? error.message : "Unknown error",
-      });
+        "no-store",
+      );
+
+      res.status(200).send(buffer);
+    } catch (error) {
+      next(error);
     }
-  }
+  };
 }
+
+/* ========================================================================== */
+/* EXPORT                                                                     */
+/* ========================================================================== */
 
 export default new ImportExportController();

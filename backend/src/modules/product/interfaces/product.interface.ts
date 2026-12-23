@@ -1,6 +1,16 @@
-import { Document, Types } from "mongoose";
+import type { Document, Types } from "mongoose";
 
 export interface IProduct extends Document {
+  /* -------------------------------------------------------------------------- */
+  /*                             Business Ownership                             */
+  /* -------------------------------------------------------------------------- */
+
+  businessId: Types.ObjectId;
+
+  /* -------------------------------------------------------------------------- */
+  /*                              Product Identity                              */
+  /* -------------------------------------------------------------------------- */
+
   productCode: string;
 
   name: string;
@@ -17,15 +27,27 @@ export interface IProduct extends Document {
 
   unit: string;
 
+  /* -------------------------------------------------------------------------- */
+  /*                                  Pricing                                   */
+  /* -------------------------------------------------------------------------- */
+
   purchasePrice: number;
 
   sellingPrice: number;
+
+  tax: number;
+
+  /* -------------------------------------------------------------------------- */
+  /*                                 Inventory                                  */
+  /* -------------------------------------------------------------------------- */
 
   stock: number;
 
   minimumStock: number;
 
-  tax: number;
+  /* -------------------------------------------------------------------------- */
+  /*                            Additional Information                          */
+  /* -------------------------------------------------------------------------- */
 
   description?: string;
 
@@ -39,12 +61,12 @@ export interface IProduct extends Document {
 
   isDeleted: boolean;
 
-  deletedAt?: Date | null;
+  deletedAt: Date | null;
 
-  deletedBy?: Types.ObjectId | null;
+  deletedBy: Types.ObjectId | null;
 
   /* -------------------------------------------------------------------------- */
-  /*                                  Audit                                     */
+  /*                                    Audit                                   */
   /* -------------------------------------------------------------------------- */
 
   createdBy: Types.ObjectId;

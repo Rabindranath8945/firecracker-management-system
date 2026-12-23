@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import Category from "../models/category.model.js";
 import { ICategory } from "../interfaces/category.interface.js";
 
@@ -60,6 +61,43 @@ class CategoryRepository {
     return Category.findById(id).populate("productCount");
   }
 
+  /* -------------------------------------------------------------------------- */
+  /* FIND BY BUSINESS AND CATEGORY ID                                           */
+  /* -------------------------------------------------------------------------- */
+
+  async findByIdInBusiness(id: string, businessId: string) {
+    return Category.findOne({
+      _id: id,
+      businessId: new Types.ObjectId(businessId),
+    }).populate("productCount");
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /* UPDATE WITHIN BUSINESS                                                     */
+  /* -------------------------------------------------------------------------- */
+
+  async updateInBusiness(
+    id: string,
+    businessId: string,
+    data: Partial<ICategory>,
+  ) {
+    return Category.findOneAndUpdate(
+      {
+        _id: id,
+
+        businessId: new Types.ObjectId(businessId),
+      },
+      {
+        $set: data,
+      },
+      {
+        new: true,
+
+        runValidators: true,
+      },
+    ).populate("productCount");
+  }
+
   /* ------------------------------------------------------------------------ */
   /* FIND BY CODE                                                             */
   /* ------------------------------------------------------------------------ */
@@ -86,7 +124,7 @@ class CategoryRepository {
   /* FIND ALL                                                                 */
   /* ------------------------------------------------------------------------ */
 
-  async findAll(options: CategoryQueryOptions = {}) {
+  async findAll(businessId: string, options: CategoryQueryOptions = {}) {
     const {
       page = 1,
       limit = 20,
@@ -100,7 +138,9 @@ class CategoryRepository {
     /* QUERY                                                                  */
     /* ---------------------------------------------------------------------- */
 
-    const query: Record<string, unknown> = {};
+    const query: Record<string, unknown> = {
+      businessId: new Types.ObjectId(businessId),
+    };
 
     /* ---------------------------------------------------------------------- */
     /* STATUS                                                                 */
@@ -115,7 +155,10 @@ class CategoryRepository {
     /* ---------------------------------------------------------------------- */
 
     if (search?.trim()) {
-      const keyword = search.trim();
+      const keyword = search
+        .trim()
+        .slice(0, 100)
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
       query.$or = [
         {

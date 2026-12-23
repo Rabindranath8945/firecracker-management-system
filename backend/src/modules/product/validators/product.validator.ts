@@ -1,56 +1,164 @@
 import { z } from "zod";
 
+/* ========================================================================== */
+/* COMMON VALIDATORS                                                          */
+/* ========================================================================== */
+
 const objectIdSchema = z
   .string()
   .trim()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid ObjectId");
+  .regex(/^[a-fA-F0-9]{24}$/, "Invalid ObjectId.");
 
-export const createProductSchema = z
-  .object({
-    productCode: z.string().trim().max(30).optional(),
+const nonNegativeNumber = z.number().finite().min(0);
 
-    name: z.string().trim().min(2, "Product name is required.").max(150),
+const gstSchema = z.number().finite().min(0).max(100);
 
-    category: objectIdSchema.optional(),
+/* ========================================================================== */
+/* PRODUCT FIELDS                                                             */
+/* ========================================================================== */
 
-    subCategory: objectIdSchema.optional(),
+const productFields = z.object({
+  name: z.string().trim().min(2).max(150),
 
-    barcode: z.string().trim().optional(),
+  category: objectIdSchema.optional(),
 
-    hsnCode: z.string().trim().optional(),
+  subCategory: objectIdSchema.optional(),
 
-    brand: z.string().trim().optional(),
+  barcode: z.string().trim().max(100).optional(),
 
-    unit: z.string().trim().min(1, "Unit is required."),
+  hsnCode: z.string().trim().max(30).optional(),
 
-    purchasePrice: z.number().min(0, "Purchase price cannot be negative."),
+  brand: z.string().trim().max(100).optional(),
 
-    sellingPrice: z.number().min(0, "Selling price cannot be negative."),
+  unit: z
+    .string()
+    .trim()
+    .min(1)
+    .max(30)
+    .transform((value) => value.toUpperCase()),
 
-    stock: z.number().min(0).default(0),
+  purchasePrice: nonNegativeNumber,
 
-    minimumStock: z.number().min(0).default(0),
+  sellingPrice: nonNegativeNumber,
 
-    tax: z.number().min(0).max(100).default(0),
+  stock: nonNegativeNumber.optional(),
 
-    description: z.string().trim().optional(),
+  minimumStock: nonNegativeNumber.optional(),
 
-    image: z.string().trim().optional(),
+  tax: gstSchema.optional(),
+
+  description: z.string().trim().max(2000).optional(),
+
+  image: z.string().trim().optional(),
+
+  isActive: z.boolean().optional(),
+});
+
+/* ========================================================================== */
+/* CREATE PRODUCT                                                             */
+/* ========================================================================== */
+
+export const createProductSchema = productFields
+  .extend({
+    stock: nonNegativeNumber.default(0),
+
+    minimumStock: nonNegativeNumber.default(0),
 
     isActive: z.boolean().default(true),
   })
   .superRefine((data, ctx) => {
     if (data.subCategory && !data.category) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
+
         path: ["category"],
-        message: "Category is required when sub category is selected.",
+
+        message: "Category is required when selecting a Subcategory.",
       });
     }
   });
 
-export const updateProductSchema = createProductSchema.partial();
+/* ========================================================================== */
+/* UPDATE PRODUCT                                                             */
+/* ========================================================================== */
+
+export const updateProductSchema = productFields
+  .partial()
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "At least one Product field must be supplied.",
+  });
+
+/* ========================================================================== */
+/* PRODUCT QUERY                                                              */
+/* ========================================================================== */
+
+export const productQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+
+    search: z.string().trim().max(100).optional(),
+
+    category: objectIdSchema.optional(),
+
+    subCategory: objectIdSchema.optional(),
+
+    sort: z
+      .enum([
+        "NAME_ASC",
+        "NAME_DESC",
+        "PRICE_ASC",
+        "PRICE_DESC",
+        "STOCK_ASC",
+        "STOCK_DESC",
+      ])
+      .default("NAME_ASC"),
+
+    stock: z.enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK"]).optional(),
+
+    isActive: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .optional(),
+
+    includeInactive: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .optional(),
+
+    minPrice: z.coerce.number().finite().min(0).optional(),
+
+    maxPrice: z.coerce.number().finite().min(0).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.minPrice !== undefined &&
+      data.maxPrice !== undefined &&
+      data.minPrice > data.maxPrice
+    ) {
+      ctx.addIssue({
+        code: "custom",
+
+        path: ["maxPrice"],
+
+        message: "Maximum price cannot be less than minimum price.",
+      });
+    }
+  });
+
+/* ========================================================================== */
+/* PRODUCT ID VALIDATOR                                                       */
+/* ========================================================================== */
+
+export const productIdSchema = objectIdSchema;
+
+/* ========================================================================== */
+/* DTO TYPES                                                                  */
+/* ========================================================================== */
 
 export type CreateProductDto = z.infer<typeof createProductSchema>;
 
 export type UpdateProductDto = z.infer<typeof updateProductSchema>;
+
+export type ProductQueryDto = z.infer<typeof productQuerySchema>;

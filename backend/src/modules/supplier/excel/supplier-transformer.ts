@@ -1,36 +1,35 @@
-import { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
+import type { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
+const optionalText = (value: unknown) =>
+  value == null || String(value).trim() === ""
+    ? undefined
+    : String(value).trim();
 
 export function transformSupplierRows(
   rows: Record<string, unknown>[],
 ): SupplierExcelRow[] {
-  return rows.map((row) => ({
-    supplierCode: String(row.supplierCode ?? "").trim(),
-
-    name: String(row.name ?? "").trim(),
-
-    mobile: String(row.mobile ?? "").trim(),
-
-    alternateMobile: row.alternateMobile
-      ? String(row.alternateMobile).trim()
-      : undefined,
-
-    email: row.email ? String(row.email).trim() : undefined,
-
-    gstNo: row.gstNo ? String(row.gstNo).trim() : undefined,
-
-    address: row.address ? String(row.address).trim() : undefined,
-
-    city: row.city ? String(row.city).trim() : undefined,
-
-    state: row.state ? String(row.state).trim() : undefined,
-
-    pinCode: row.pinCode ? String(row.pinCode).trim() : undefined,
-
-    openingBalance: Number(row.openingBalance ?? 0),
-
-    notes: row.notes ? String(row.notes).trim() : undefined,
-
-    isActive:
-      String(row.status ?? row.isActive ?? "Active").toLowerCase() === "active",
-  }));
+  return rows.map((row) => {
+    const status = String(row.status ?? row.isActive ?? "active")
+      .trim()
+      .toLowerCase();
+    if (!["active", "inactive", "true", "false", ""].includes(status)) {
+      throw new Error("Supplier Status must be Active or Inactive.");
+    }
+    return {
+      supplierCode: String(row.supplierCode ?? "")
+        .trim()
+        .toUpperCase(),
+      name: String(row.name ?? "").trim(),
+      mobile: String(row.mobile ?? "").trim(),
+      alternateMobile: optionalText(row.alternateMobile),
+      email: optionalText(row.email),
+      gstNo: optionalText(row.gstNo),
+      address: optionalText(row.address),
+      city: optionalText(row.city),
+      state: optionalText(row.state),
+      pinCode: optionalText(row.pinCode),
+      openingBalance: Number(row.openingBalance ?? 0),
+      notes: optionalText(row.notes),
+      isActive: status === "active" || status === "true" || status === "",
+    };
+  });
 }

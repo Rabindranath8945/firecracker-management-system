@@ -1,30 +1,123 @@
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 
-import SubCategoryService from "../services/sub-category.service.js";
+import SubCategoryService, {
+  SubCategoryServiceError,
+} from "../services/sub-category.service.js";
+
+import { resolveBusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+
+import {
+  createSubCategorySchema,
+  updateSubCategorySchema,
+  subCategoryQuerySchema,
+} from "../validators/sub-category.validator.js";
+
+/* ========================================================================== */
+/* CONTROLLER                                                                 */
+/* ========================================================================== */
 
 class SubCategoryController {
+  /* ------------------------------------------------------------------------ */
+  /* RESOLVE BUSINESS WORKSPACE                                               */
+  /* ------------------------------------------------------------------------ */
+
+  private async getWorkspace(
+    req: Request,
+    res: Response,
+    writeAccess = false,
+  ): Promise<BusinessWorkspace | null> {
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        message: "Unauthorized.",
+      });
+
+      return null;
+    }
+
+    const workspace = await resolveBusinessWorkspace(
+      req.user.userId,
+      writeAccess ? "CATEGORIES" : undefined,
+    );
+
+    if (!workspace) {
+      res.status(403).json({
+        success: false,
+        message:
+          "Access denied. Invalid business workspace or insufficient permissions.",
+      });
+
+      return null;
+    }
+
+    return workspace;
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* HANDLE SERVICE ERRORS                                                    */
+  /* ------------------------------------------------------------------------ */
+
+  private handleError(res: Response, error: unknown) {
+    if (error instanceof SubCategoryServiceError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    console.error("[SubCategoryController]", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "An unexpected server error occurred.",
+    });
+  }
+
   /* ------------------------------------------------------------------------ */
   /* CREATE                                                                   */
   /* ------------------------------------------------------------------------ */
 
   create = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
+    try {
+      const workspace = await this.getWorkspace(req, res, true);
+
+      if (!workspace) {
+        return;
+      }
+
+      /* VALIDATE REQUEST BODY */
+
+      const result = createSubCategorySchema.safeParse(req.body);
+
+      if (!result.success) {
+        return res.status(400).json({
+          success: false,
+
+          message: "Invalid sub category data.",
+
+          errors: result.error.issues,
+        });
+      }
+
+      /* CREATE SUB CATEGORY */
+
+      const subCategory = await SubCategoryService.create(
+        result.data,
+        workspace,
+      );
+
+      return res.status(201).json({
+        success: true,
+
+        message: "Sub category created successfully.",
+
+        data: subCategory,
       });
+    } catch (error: unknown) {
+      return this.handleError(res, error);
     }
-
-    const subCategory = await SubCategoryService.create(
-      req.body,
-      req.user.userId,
-    );
-
-    return res.status(201).json({
-      success: true,
-      message: "Sub category created successfully.",
-      data: subCategory,
-    });
   };
 
   /* ------------------------------------------------------------------------ */
@@ -32,39 +125,44 @@ class SubCategoryController {
   /* ------------------------------------------------------------------------ */
 
   getAll = async (req: Request, res: Response) => {
-    const isActive =
-      req.query.isActive === undefined
-        ? undefined
-        : String(req.query.isActive) === "true";
+    try {
+      const workspace = await this.getWorkspace(req, res);
 
-    const subCategories = await SubCategoryService.getAll({
-      page: Number(req.query.page) || 1,
+      if (!workspace) {
+        return;
+      }
 
-      limit: Number(req.query.limit) || 20,
+      /* VALIDATE QUERY PARAMETERS */
 
-      search:
-        req.query.search !== undefined ? String(req.query.search) : undefined,
+      const result = subCategoryQuerySchema.safeParse(req.query);
 
-      sort: req.query.sort !== undefined ? String(req.query.sort) : undefined,
+      if (!result.success) {
+        return res.status(400).json({
+          success: false,
 
-      order:
-        req.query.order === "asc" || req.query.order === "desc"
-          ? req.query.order
-          : undefined,
+          message: "Invalid query parameters.",
 
-      category:
-        req.query.category !== undefined
-          ? String(req.query.category)
-          : undefined,
+          errors: result.error.issues,
+        });
+      }
 
-      isActive,
-    });
+      /* GET BUSINESS SUB CATEGORIES */
 
-    return res.status(200).json({
-      success: true,
-      message: "Sub categories fetched successfully.",
-      data: subCategories,
-    });
+      const subCategories = await SubCategoryService.getAll(
+        result.data,
+        workspace,
+      );
+
+      return res.status(200).json({
+        success: true,
+
+        message: "Sub categories fetched successfully.",
+
+        data: subCategories,
+      });
+    } catch (error: unknown) {
+      return this.handleError(res, error);
+    }
   };
 
   /* ------------------------------------------------------------------------ */
@@ -72,15 +170,27 @@ class SubCategoryController {
   /* ------------------------------------------------------------------------ */
 
   getById = async (req: Request, res: Response) => {
-    const id = String(req.params.id);
+    try {
+      const workspace = await this.getWorkspace(req, res);
 
-    const subCategory = await SubCategoryService.getById(id);
+      if (!workspace) {
+        return;
+      }
 
-    return res.status(200).json({
-      success: true,
-      message: "Sub category fetched successfully.",
-      data: subCategory,
-    });
+      const id = String(req.params.id);
+
+      const subCategory = await SubCategoryService.getById(id, workspace);
+
+      return res.status(200).json({
+        success: true,
+
+        message: "Sub category fetched successfully.",
+
+        data: subCategory,
+      });
+    } catch (error: unknown) {
+      return this.handleError(res, error);
+    }
   };
 
   /* ------------------------------------------------------------------------ */
@@ -88,26 +198,47 @@ class SubCategoryController {
   /* ------------------------------------------------------------------------ */
 
   update = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
+    try {
+      const workspace = await this.getWorkspace(req, res, true);
+
+      if (!workspace) {
+        return;
+      }
+
+      const id = String(req.params.id);
+
+      /* VALIDATE REQUEST BODY */
+
+      const result = updateSubCategorySchema.safeParse(req.body);
+
+      if (!result.success) {
+        return res.status(400).json({
+          success: false,
+
+          message: "Invalid sub category update data.",
+
+          errors: result.error.issues,
+        });
+      }
+
+      /* UPDATE BUSINESS SUB CATEGORY */
+
+      const subCategory = await SubCategoryService.update(
+        id,
+        result.data,
+        workspace,
+      );
+
+      return res.status(200).json({
+        success: true,
+
+        message: "Sub category updated successfully.",
+
+        data: subCategory,
       });
+    } catch (error: unknown) {
+      return this.handleError(res, error);
     }
-
-    const id = String(req.params.id);
-
-    const subCategory = await SubCategoryService.update(
-      id,
-      req.body,
-      req.user.userId,
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: "Sub category updated successfully.",
-      data: subCategory,
-    });
   };
 
   /* ------------------------------------------------------------------------ */
@@ -115,22 +246,32 @@ class SubCategoryController {
   /* ------------------------------------------------------------------------ */
 
   delete = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
+    try {
+      const workspace = await this.getWorkspace(req, res, true);
+
+      if (!workspace) {
+        return;
+      }
+
+      const id = String(req.params.id);
+
+      /* BUSINESS SPECIFIC SOFT DELETE */
+
+      await SubCategoryService.delete(id, workspace);
+
+      return res.status(200).json({
+        success: true,
+
+        message: "Sub category deleted successfully.",
       });
+    } catch (error: unknown) {
+      return this.handleError(res, error);
     }
-
-    const id = String(req.params.id);
-
-    await SubCategoryService.delete(id, req.user.userId);
-
-    return res.status(200).json({
-      success: true,
-      message: "Sub category deleted successfully.",
-    });
   };
 }
+
+/* ========================================================================== */
+/* EXPORT                                                                     */
+/* ========================================================================== */
 
 export default new SubCategoryController();

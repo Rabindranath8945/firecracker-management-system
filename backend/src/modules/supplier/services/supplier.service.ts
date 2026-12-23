@@ -1,378 +1,257 @@
 import { Types } from "mongoose";
-
-import SupplierRepository from "../repositories/supplier.repository.js";
-
-import { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
-import { ISupplier } from "../interfaces/supplier.interface.js";
-
+import SupplierRepository, {
+  type SupplierQueryOptions,
+} from "../repositories/supplier.repository.js";
 import SettingsRepository from "../../settings/repositories/settings.repository.js";
 import { generateSequenceCode } from "../../../common/utils/generate-code.js";
-
 import {
-  CreateSupplierDto,
-  UpdateSupplierDto,
+  createSupplierSchema,
+  updateSupplierSchema,
 } from "../validators/supplier.validator.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+import type { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
 
-/* -------------------------------------------------------------------------- */
-/*                              Query Options                                 */
-/* -------------------------------------------------------------------------- */
-
-interface SupplierQuery {
-  page?: number;
-  limit?: number;
-  search?: string;
-  sort?: string;
-  order?: "asc" | "desc";
-  isActive?: boolean;
+const normalizeCode = (value: string) => value.trim().toUpperCase();
+function duplicateKey(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === 11000
+  );
+}
+function assertWorkspace(workspace: BusinessWorkspace) {
+  if (
+    !workspace ||
+    !Types.ObjectId.isValid(workspace.userId) ||
+    !Types.ObjectId.isValid(workspace.businessId) ||
+    !Types.ObjectId.isValid(workspace.ownerId)
+  ) {
+    throw new Error("Verified business workspace required.");
+  }
+  return workspace;
 }
 
 class SupplierService {
-  /* ---------------------------------------------------------------------- */
-  /* CREATE                                                                 */
-  /* ---------------------------------------------------------------------- */
-
-  async create(data: CreateSupplierDto, userId: string) {
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
+  async create(data: unknown, workspace: BusinessWorkspace) {
+    const { businessId, userId, ownerId } = assertWorkspace(workspace);
+    const validated = createSupplierSchema.parse(data);
+    if (await SupplierRepository.findByMobile(validated.mobile, businessId)) {
+      throw new Error("Mobile number already exists in this business.");
     }
-
-    const prefix = await SettingsRepository.getNumberingPrefix(
-      userId,
+    const prefix = await SettingsRepository.getNumberingPrefixByBusinessId(
+      businessId,
+      ownerId,
       "supplier",
     );
+    // The compound unique index is the final concurrency protection.
+    // Retry generation when a concurrent create selected the same code.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const existing = await SupplierRepository.findCodes(businessId);
+      const supplierCode = generateSequenceCode(
+        existing.map((row) => row.supplierCode).filter(Boolean),
+        prefix,
+      );
+      try {
+        return await SupplierRepository.create(
+          {
+            ...validated,
+            supplierCode,
+            createdBy: new Types.ObjectId(userId),
+          },
+          businessId,
+        );
+      } catch (error) {
+        if (!duplicateKey(error)) throw error;
+        if (attempt === 4)
+          throw new Error(
+            "Supplier code already exists. Verify business-specific indexes and retry.",
+          );
+      }
+    }
+    throw new Error("Unable to allocate supplier code.");
+  }
 
-    const suppliers = await SupplierRepository.findCodes();
-
-    const supplierCode = generateSequenceCode(
-      suppliers
-        .map((supplier) => supplier.supplierCode)
-        .filter((code): code is string => Boolean(code)),
-      prefix,
+  async getAll(query: SupplierQueryOptions, workspace: BusinessWorkspace) {
+    return SupplierRepository.findAll(
+      query,
+      assertWorkspace(workspace).businessId,
     );
-
-    const mobileExists = await SupplierRepository.findByMobile(data.mobile);
-
-    if (mobileExists) {
-      throw new Error("Mobile number already exists.");
-    }
-
-    return SupplierRepository.create({
-      ...data,
-
-      supplierCode,
-
-      createdBy: new Types.ObjectId(userId),
-    });
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* GET ALL                                                                */
-  /* ---------------------------------------------------------------------- */
-
-  async getAll(query: SupplierQuery = {}) {
-    return SupplierRepository.findAll({
-      page: query.page ?? 1,
-
-      limit: query.limit ?? 20,
-
-      search: query.search,
-
-      sort: query.sort,
-
-      order: query.order,
-
-      isActive: query.isActive ?? true,
-    });
-  }
-
-  /* ---------------------------------------------------------------------- */
-  /* GET BY ID                                                              */
-  /* ---------------------------------------------------------------------- */
-
-  async getById(id: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid supplier id.");
-    }
-
-    const supplier = await SupplierRepository.findById(id);
-
-    if (!supplier) {
-      throw new Error("Supplier not found.");
-    }
-
+  async getById(id: string, workspace: BusinessWorkspace) {
+    const supplier = await SupplierRepository.findById(
+      id,
+      assertWorkspace(workspace).businessId,
+    );
+    if (!supplier) throw new Error("Supplier not found.");
     return supplier;
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* GET BALANCE                                                            */
-  /* ---------------------------------------------------------------------- */
-
-  async getBalance(id: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid supplier id.");
-    }
-
-    return SupplierRepository.getBalance(id);
+  async getBalance(id: string, workspace: BusinessWorkspace) {
+    return SupplierRepository.getBalance(
+      id,
+      assertWorkspace(workspace).businessId,
+    );
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* UPDATE                                                                 */
-  /* ---------------------------------------------------------------------- */
-
-  async update(id: string, data: UpdateSupplierDto, userId: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid supplier id.");
-    }
-
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
-    }
-
-    /* -------------------------------------------------------------------- */
-    /* Existing Supplier                                                    */
-    /* -------------------------------------------------------------------- */
-
-    const supplier = await SupplierRepository.findById(id);
-
-    if (!supplier) {
-      throw new Error("Supplier not found.");
-    }
-
-    /* -------------------------------------------------------------------- */
-    /* Supplier Code                                                        */
-    /* -------------------------------------------------------------------- */
-
-    if (data.supplierCode && data.supplierCode !== supplier.supplierCode) {
-      const exists = await SupplierRepository.findByCode(data.supplierCode);
-
-      if (exists) {
-        throw new Error("Supplier code already exists.");
+  async update(id: string, data: unknown, workspace: BusinessWorkspace) {
+    const { businessId, userId } = assertWorkspace(workspace);
+    const validated = updateSupplierSchema.parse(data);
+    const supplier = await this.getById(id, workspace);
+    if (validated.supplierCode !== undefined) {
+      validated.supplierCode = normalizeCode(validated.supplierCode);
+      if (
+        validated.supplierCode !== supplier.supplierCode &&
+        (await SupplierRepository.findByCode(
+          validated.supplierCode,
+          businessId,
+        ))
+      ) {
+        throw new Error("Supplier code already exists in this business.");
       }
     }
-
-    /* -------------------------------------------------------------------- */
-    /* Mobile                                                               */
-    /* -------------------------------------------------------------------- */
-
-    if (data.mobile && data.mobile !== supplier.mobile) {
-      const exists = await SupplierRepository.findByMobile(data.mobile);
-
-      if (exists) {
-        throw new Error("Mobile number already exists.");
-      }
+    if (
+      validated.mobile !== undefined &&
+      validated.mobile !== supplier.mobile &&
+      (await SupplierRepository.findByMobile(validated.mobile, businessId))
+    ) {
+      throw new Error("Mobile number already exists in this business.");
     }
-
-    /* -------------------------------------------------------------------- */
-    /* Update                                                               */
-    /* -------------------------------------------------------------------- */
-
-    return SupplierRepository.update(id, {
-      ...data,
-
-      updatedBy: new Types.ObjectId(userId),
-    });
+    try {
+      const updated = await SupplierRepository.update(
+        id,
+        { ...validated, updatedBy: new Types.ObjectId(userId) },
+        businessId,
+      );
+      if (!updated) throw new Error("Supplier not found.");
+      return updated;
+    } catch (error) {
+      if (duplicateKey(error))
+        throw new Error("Supplier code already exists in this business.");
+      throw error;
+    }
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* DELETE / DEACTIVATE                                                    */
-  /* ---------------------------------------------------------------------- */
-
-  async delete(id: string, userId: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid supplier id.");
-    }
-
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
-    }
-
-    const supplier = await SupplierRepository.findById(id);
-
-    if (!supplier) {
-      throw new Error("Supplier not found.");
-    }
-
-    /*
-     * Soft delete.
-     *
-     * We do not physically delete the supplier because existing purchases
-     * must continue to retain their supplier relationship and ledger history.
-     */
-
-    return SupplierRepository.update(id, {
-      isActive: false,
-
-      updatedBy: new Types.ObjectId(userId),
-    });
+  async delete(id: string, workspace: BusinessWorkspace) {
+    const { businessId, userId } = assertWorkspace(workspace);
+    const supplier = await SupplierRepository.delete(id, businessId, userId);
+    if (!supplier) throw new Error("Supplier not found.");
+    // Deactivate, never physically remove the supplier's ledger history.
+    return supplier;
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* EXPORT                                                                 */
-  /* ---------------------------------------------------------------------- */
-
-  async exportExcel() {
-    return SupplierRepository.findAllForExport();
+  async assertExcelAllowed(
+    workspace: BusinessWorkspace,
+    operation: "import" | "export",
+  ) {
+    const { businessId, ownerId } = assertWorkspace(workspace);
+    const settings = await SettingsRepository.findProductSettingsByBusinessId(
+      businessId,
+      ownerId,
+    );
+    if (!settings)
+      throw new Error("Settings not found for the selected business.");
+    const allowed =
+      operation === "import"
+        ? settings.dataManagement?.allowImport
+        : settings.dataManagement?.allowExport;
+    if (allowed !== true)
+      throw new Error(
+        `Supplier Excel ${operation} is disabled for this business.`,
+      );
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* BULK IMPORT                                                            */
-  /* ---------------------------------------------------------------------- */
+  async exportExcel(workspace: BusinessWorkspace) {
+    await this.assertExcelAllowed(workspace, "export");
+    return SupplierRepository.findAllForExport(workspace.businessId);
+  }
 
-  async bulkImport(rows: SupplierExcelRow[], userId: string) {
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
-    }
-
-    /* -------------------------------------------------------------------- */
-    /* Collect Existing Codes / Mobiles                                     */
-    /* -------------------------------------------------------------------- */
-
-    const supplierCodes = rows
-      .map((row) => row.supplierCode)
-      .filter((code): code is string => Boolean(code));
-
-    const mobiles = rows
-      .map((row) => row.mobile)
-      .filter((mobile): mobile is string => Boolean(mobile));
-
+  async bulkImport(rows: SupplierExcelRow[], workspace: BusinessWorkspace) {
+    const { userId, businessId } = assertWorkspace(workspace);
+    await this.assertExcelAllowed(workspace, "import");
     const [existingSuppliers, existingMobiles] = await Promise.all([
-      SupplierRepository.findByCodes(supplierCodes),
-
-      SupplierRepository.findByMobiles(mobiles),
+      SupplierRepository.findByCodes(
+        rows.map((row) => normalizeCode(row.supplierCode)).filter(Boolean),
+        businessId,
+      ),
+      SupplierRepository.findByMobiles(
+        rows.map((row) => row.mobile).filter(Boolean),
+        businessId,
+      ),
     ]);
-
-    /* -------------------------------------------------------------------- */
-    /* Existing Sets                                                        */
-    /* -------------------------------------------------------------------- */
-
-    const existingCodes = new Set(
-      existingSuppliers.map((supplier) => supplier.supplierCode),
-    );
-
-    const existingMobileNumbers = new Set(
-      existingMobiles.map((supplier) => supplier.mobile),
-    );
-
-    /* -------------------------------------------------------------------- */
-    /* Prepare Import                                                       */
-    /* -------------------------------------------------------------------- */
-
-    const suppliers: Partial<ISupplier>[] = [];
-
-    const errors: {
-      row: number;
-      field: string;
-      message: string;
-    }[] = [];
-
-    /* -------------------------------------------------------------------- */
-    /* Validate Rows                                                        */
-    /* -------------------------------------------------------------------- */
-
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-
-      /* ------------------------------------------------------------------ */
-      /* Supplier Code                                                      */
-      /* ------------------------------------------------------------------ */
-
-      if (existingCodes.has(row.supplierCode)) {
+    const codes = new Set(existingSuppliers.map((row) => row.supplierCode));
+    const mobiles = new Set(existingMobiles.map((row) => row.mobile));
+    const errors: { row: number; field: string; message: string }[] = [];
+    let imported = 0;
+    for (const [index, row] of rows.entries()) {
+      const supplierCode = normalizeCode(row.supplierCode);
+      const parsed = createSupplierSchema.safeParse({ ...row, supplierCode });
+      if (!supplierCode) {
         errors.push({
           row: index + 2,
-
           field: "supplierCode",
-
-          message: `Supplier code '${row.supplierCode}' already exists.`,
+          message: "Supplier Code is required.",
         });
-
         continue;
       }
-
-      /* ------------------------------------------------------------------ */
-      /* Mobile                                                              */
-      /* ------------------------------------------------------------------ */
-
-      if (row.mobile && existingMobileNumbers.has(row.mobile)) {
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) {
+          errors.push({
+            row: index + 2,
+            field: String(issue.path[0] ?? "row"),
+            message: issue.message,
+          });
+        }
+        continue;
+      }
+      const validated = parsed.data;
+      if (codes.has(supplierCode)) {
         errors.push({
           row: index + 2,
-
-          field: "mobile",
-
-          message: `Mobile '${row.mobile}' already exists.`,
+          field: "supplierCode",
+          message: `Supplier code '${supplierCode}' already exists.`,
         });
-
         continue;
       }
-
-      /* ------------------------------------------------------------------ */
-      /* Prevent Duplicate Rows Inside Same Excel File                     */
-      /* ------------------------------------------------------------------ */
-
-      existingCodes.add(row.supplierCode);
-
-      if (row.mobile) {
-        existingMobileNumbers.add(row.mobile);
+      if (mobiles.has(validated.mobile)) {
+        errors.push({
+          row: index + 2,
+          field: "mobile",
+          message: "Mobile already exists in this business.",
+        });
+        continue;
       }
-
-      /* ------------------------------------------------------------------ */
-      /* Prepare Supplier                                                   */
-      /* ------------------------------------------------------------------ */
-
-      suppliers.push({
-        supplierCode: row.supplierCode,
-
-        name: row.name,
-
-        mobile: row.mobile,
-
-        alternateMobile: row.alternateMobile,
-
-        email: row.email,
-
-        gstNo: row.gstNo,
-
-        address: row.address,
-
-        city: row.city,
-
-        state: row.state,
-
-        pinCode: row.pinCode,
-
-        openingBalance: row.openingBalance,
-
-        notes: row.notes,
-
-        isActive: row.isActive,
-
-        createdBy: new Types.ObjectId(userId),
-      });
+      try {
+        // Individual insert results make successful/skipped row counts accurate.
+        await SupplierRepository.create(
+          { ...validated, supplierCode, createdBy: new Types.ObjectId(userId) },
+          businessId,
+        );
+        codes.add(supplierCode);
+        mobiles.add(validated.mobile);
+        imported++;
+      } catch (error) {
+        if (!duplicateKey(error)) {
+          // Other database failures must stop import rather than hide uncertainty.
+          throw new Error(
+            `Supplier import interrupted after ${imported} confirmed insert(s). Check existing rows before retrying.`,
+          );
+        }
+        errors.push({
+          row: index + 2,
+          field: "supplierCode",
+          message: "Duplicate supplier code.",
+        });
+      }
     }
-
-    /* -------------------------------------------------------------------- */
-    /* Insert                                                               */
-    /* -------------------------------------------------------------------- */
-
-    if (suppliers.length > 0) {
-      await SupplierRepository.bulkCreate(suppliers);
-    }
-
-    /* -------------------------------------------------------------------- */
-    /* Result                                                               */
-    /* -------------------------------------------------------------------- */
-
     return {
       success: errors.length === 0,
-
       total: rows.length,
-
-      imported: suppliers.length,
-
-      skipped: rows.length - suppliers.length,
-
+      imported,
+      skipped: rows.length - imported,
       errors,
     };
   }
 }
-
 export default new SupplierService();

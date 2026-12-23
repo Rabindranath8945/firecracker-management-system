@@ -1,44 +1,29 @@
-import { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
-import { ExcelValidationError } from "../../../common/excel/services/excel.service.js";
+import type { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
+import type { ExcelValidationError } from "../../../common/excel/services/excel.service.js";
+import { createSupplierSchema } from "../validators/supplier.validator.js";
 
 export function validateSupplierRows(
   rows: SupplierExcelRow[],
 ): ExcelValidationError[] {
   const errors: ExcelValidationError[] = [];
-
   rows.forEach((row, index) => {
-    if (!row.supplierCode) {
+    if (!row.supplierCode?.trim()) {
       errors.push({
         row: index + 2,
         field: "supplierCode",
         message: "Supplier Code is required.",
       });
     }
-
-    if (!row.name) {
-      errors.push({
-        row: index + 2,
-        field: "name",
-        message: "Supplier Name is required.",
-      });
-    }
-
-    if (!row.mobile) {
-      errors.push({
-        row: index + 2,
-        field: "mobile",
-        message: "Mobile is required.",
-      });
-    }
-
-    if (row.openingBalance < 0) {
-      errors.push({
-        row: index + 2,
-        field: "openingBalance",
-        message: "Opening Balance cannot be negative.",
-      });
+    const validated = createSupplierSchema.safeParse(row);
+    if (!validated.success) {
+      for (const issue of validated.error.issues) {
+        errors.push({
+          row: index + 2,
+          field: String(issue.path[0] ?? "row"),
+          message: issue.message,
+        });
+      }
     }
   });
-
   return errors;
 }

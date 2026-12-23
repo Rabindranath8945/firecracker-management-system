@@ -144,3 +144,17 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+
+# ==========================================
+# Database Migration Security
+# ==========================================
+
+/backend/migration-backups/
+/backend/audit-*.txt
+/backend/migration-*.txt
+/backend/rollback-*.txt
+
+# Temporary dependency backups
+/backend/package.json.bak
+/backend/package-lock.json.bak

@@ -323,6 +323,50 @@ class SettingsRepository {
       },
     );
   }
+  /* ========================================================================== */
+  /* BUSINESS-SCOPED SETTINGS                                                   */
+  /* ========================================================================== */
+
+  async findProductSettingsByBusinessId(businessId: string, ownerId: string) {
+    return Settings.findOne({
+      "users.businessId": businessId,
+
+      createdBy: ownerId,
+
+      isActive: true,
+    })
+      .select("tax numbering dataManagement")
+      .exec();
+  }
+
+  /* ========================================================================== */
+  /* BUSINESS-SCOPED NUMBERING                                                  */
+  /* ========================================================================== */
+
+  async getNumberingPrefixByBusinessId(
+    businessId: string,
+    ownerId: string,
+    type: keyof ISettings["numbering"],
+  ): Promise<string> {
+    const settings = await this.findProductSettingsByBusinessId(
+      businessId,
+      ownerId,
+    );
+
+    if (!settings) {
+      throw new Error("Settings not found for the selected business.");
+    }
+
+    const prefix = settings.numbering?.[type];
+
+    if (typeof prefix !== "string" || !prefix.trim()) {
+      throw new Error(
+        `Number series prefix is not configured for ${String(type)}.`,
+      );
+    }
+
+    return prefix.trim().toUpperCase();
+  }
 }
 
 export default new SettingsRepository();
