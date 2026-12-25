@@ -28,6 +28,8 @@ import notificationRoutes from "../modules/notification/routes/notification.rout
 import invitationRoutes from "../modules/invitation/routes/invitation.routes.js";
 import importExportRoutes from "../modules/import-export/routes/import-export.routes.js";
 
+import backupRoutes from "../modules/backup/index.js";
+
 const router = Router();
 
 router.use("/health", healthRoutes);
@@ -52,6 +54,8 @@ router.use("/expenses", expenseRoutes);
 // Purchase Routes
 router.use("/purchases", purchaseRoutes);
 // Supplier Payment Routes
+// Canonical endpoint. Retain the original double-api mount for older clients.
+router.use("/supplier-payments", supplierPaymentRoutes);
 router.use("/api/supplier-payments", supplierPaymentRoutes);
 // Sales Routes
 router.use("/sales", salesRoutes);
@@ -80,5 +84,7 @@ router.use("/notifications", notificationRoutes);
 router.use("/invitations", invitationRoutes);
 // Import / Export Routes
 router.use("/import-export", importExportRoutes);
+
+router.use("/backup", backupRoutes);
 
 export default router;

@@ -1,129 +1,37 @@
 import DashboardRepository from "../repositories/dashboard.repository.js";
 import UserService from "../../user/services/user.service.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+import type { DashboardSummary } from "../interfaces/dashboard.interface.js";
 
 class DashboardService {
-  async getDashboard(userId: string) {
-    /* ---------------------------------------------------------------------- */
-    /* Current User                                                           */
-    /* ---------------------------------------------------------------------- */
-
-    const user = await UserService.getCurrentUser(userId);
-
-    /*
-     * DashboardRepository currently works with the business owner ID.
-     *
-     * OWNER:
-     *   user._id is the owner.
-     *
-     * EMPLOYEE:
-     *   user.owner points to the business owner.
-     */
-    const businessOwnerId =
-      user.role === "OWNER" ? user._id.toString() : user.owner?.toString();
-
-    if (!businessOwnerId) {
-      throw new Error("Business owner not found.");
-    }
-
-    const data = await DashboardRepository.getDashboard(businessOwnerId);
-
-    /* ---------------------------------------------------------------------- */
-    /* User Name                                                              */
-    /* ---------------------------------------------------------------------- */
-
+  async getDashboard(workspace: BusinessWorkspace): Promise<DashboardSummary> {
+    const data = await DashboardRepository.getDashboard(workspace);
+    const user = await UserService.getCurrentUser(workspace.userId);
     const userName =
-      `${user.firstName} ${user.lastName}`.trim() ||
-      user.email.split("@")[0] ||
+      [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
+      user.email?.split("@")[0] ||
       "User";
 
+    // Preserve the existing API fields. Business public code is distinct from
+    // the database ObjectId used internally for scope.
     return {
-      /* -------------------------------------------------------------------- */
-      /* Business                                                             */
-      /* -------------------------------------------------------------------- */
-
-      business: {
-        name: data.business?.name ?? "My Business",
-        businessId: data.business?.businessId ?? "-",
-      },
-
-      /* -------------------------------------------------------------------- */
-      /* Current User                                                         */
-      /* -------------------------------------------------------------------- */
-
-      owner: {
-        name: userName,
-        role: user.role,
-      },
-
-      /* -------------------------------------------------------------------- */
-      /* KPI                                                                  */
-      /* -------------------------------------------------------------------- */
-
-      todaySales: Number(data.todaySales ?? 0),
-
-      todayProfit: Number(data.todayProfit ?? 0),
-
-      monthlyRevenue: Number(data.monthlyRevenue ?? 0),
-
-      outstandingPayments: Number(data.outstandingPayments ?? 0),
-
-      totalProducts: Number(data.totalProducts ?? 0),
-
-      totalCustomers: Number(data.totalCustomers ?? 0),
-
-      totalSuppliers: Number(data.totalSuppliers ?? 0),
-
-      lowStock: Number(data.lowStock ?? 0),
-
-      weeklySales: Number(data.weeklySales ?? 0),
-
-      salesGrowth: Number(data.salesGrowth ?? 0),
-
-      /* -------------------------------------------------------------------- */
-      /* Sales Chart                                                          */
-      /* -------------------------------------------------------------------- */
-
-      salesChart: data.salesChart.map((item) => ({
-        day: item.day,
-        sales: Number(item.sales ?? 0),
-      })),
-
-      /* -------------------------------------------------------------------- */
-      /* Low Stock                                                            */
-      /* -------------------------------------------------------------------- */
-
-      lowStockProducts: data.lowStockProducts.map((product) => ({
-        id: product.id,
-        name: product.name,
-        stock: Number(product.stock ?? 0),
-        minStock: Number(product.minStock ?? 0),
-      })),
-
-      /* -------------------------------------------------------------------- */
-      /* Recent Activities                                                    */
-      /* -------------------------------------------------------------------- */
-
-      recentActivities: data.recentActivities.map((activity) => ({
-        id: activity.id,
-        title: activity.title,
-        subtitle: activity.subtitle,
-        value: activity.value,
-        time: activity.time,
-        type: activity.type,
-      })),
-
-      /* -------------------------------------------------------------------- */
-      /* Business Insights                                                    */
-      /* -------------------------------------------------------------------- */
-
-      insights: data.insights.map((insight) => ({
-        id: insight.id,
-        title: insight.title,
-        description: insight.description,
-        type: insight.type,
-      })),
+      business: data.business,
+      owner: { name: userName, role: user.role },
+      todaySales: data.todaySales,
+      todayProfit: data.todayProfit,
+      monthlyRevenue: data.monthlyRevenue,
+      outstandingPayments: data.outstandingPayments,
+      totalProducts: data.totalProducts,
+      totalCustomers: data.totalCustomers,
+      totalSuppliers: data.totalSuppliers,
+      lowStock: data.lowStock,
+      weeklySales: data.weeklySales,
+      salesGrowth: data.salesGrowth,
+      salesChart: data.salesChart,
+      lowStockProducts: data.lowStockProducts,
+      recentActivities: data.recentActivities,
+      insights: data.insights,
     };
   }
 }
-
 export default new DashboardService();

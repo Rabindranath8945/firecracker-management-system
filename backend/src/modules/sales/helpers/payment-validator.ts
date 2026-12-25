@@ -1,7 +1,4 @@
-/* -------------------------------------------------------------------------- */
-/* PAYMENT TYPES                                                              */
-/* -------------------------------------------------------------------------- */
-
+import { toCents, safeSum } from "./sales-money.js";
 export type PaymentMethod =
   | "CASH"
   | "BANK"
@@ -9,124 +6,45 @@ export type PaymentMethod =
   | "CARD"
   | "CREDIT"
   | "MIXED";
-
 export interface PaymentBreakdown {
   method: PaymentMethod;
-
   cash: number;
-
   upi: number;
-
   card: number;
-
   bank: number;
-
   credit: number;
 }
-
-/* -------------------------------------------------------------------------- */
-/* PAYMENT VALIDATION                                                         */
-/* -------------------------------------------------------------------------- */
-
 export function validatePayment(
   payment: PaymentBreakdown,
   paidAmount: number,
 ): true {
-  if (!Number.isFinite(paidAmount)) {
-    throw new Error("Paid amount must be a valid number.");
+  const paid = toCents(paidAmount),
+    cash = toCents(payment.cash),
+    upi = toCents(payment.upi),
+    card = toCents(payment.card),
+    bank = toCents(payment.bank),
+    credit = toCents(payment.credit);
+  if (credit !== 0)
+    throw new Error("Credit is outstanding, not a collected payment.");
+  if (safeSum([cash, upi, card, bank]) !== paid)
+    throw new Error("Payment breakdown must equal collected amount.");
+  const active = [cash, upi, card, bank].filter((x) => x > 0).length;
+  if (payment.method === "CREDIT") {
+    if (paid !== 0)
+      throw new Error("Credit sale cannot contain a collected amount.");
+  } else if (payment.method === "MIXED") {
+    if (active < 2)
+      throw new Error(
+        "Mixed payment requires at least two collected payment methods.",
+      );
+  } else {
+    const amounts = { CASH: cash, UPI: upi, CARD: card, BANK: bank };
+    if (
+      !Object.prototype.hasOwnProperty.call(amounts, payment.method) ||
+      amounts[payment.method] !== paid ||
+      active > 1
+    )
+      throw new Error("Invalid payment method breakdown.");
   }
-
-  if (paidAmount < 0) {
-    throw new Error("Paid amount cannot be negative.");
-  }
-
-  const paymentTotal =
-    payment.cash + payment.upi + payment.card + payment.bank + payment.credit;
-
-  if (Math.abs(paymentTotal - paidAmount) > 0.01) {
-    throw new Error("Payment breakdown must equal Paid Amount.");
-  }
-
-  switch (payment.method) {
-    case "CASH":
-      if (
-        payment.cash !== paidAmount ||
-        payment.upi > 0 ||
-        payment.card > 0 ||
-        payment.bank > 0 ||
-        payment.credit > 0
-      ) {
-        throw new Error("Invalid cash payment.");
-      }
-      break;
-
-    case "UPI":
-      if (
-        payment.upi !== paidAmount ||
-        payment.cash > 0 ||
-        payment.card > 0 ||
-        payment.bank > 0 ||
-        payment.credit > 0
-      ) {
-        throw new Error("Invalid UPI payment.");
-      }
-      break;
-
-    case "CARD":
-      if (
-        payment.card !== paidAmount ||
-        payment.cash > 0 ||
-        payment.upi > 0 ||
-        payment.bank > 0 ||
-        payment.credit > 0
-      ) {
-        throw new Error("Invalid card payment.");
-      }
-      break;
-
-    case "BANK":
-      if (
-        payment.bank !== paidAmount ||
-        payment.cash > 0 ||
-        payment.upi > 0 ||
-        payment.card > 0 ||
-        payment.credit > 0
-      ) {
-        throw new Error("Invalid bank payment.");
-      }
-      break;
-
-    case "CREDIT":
-      if (
-        payment.credit !== paidAmount ||
-        payment.cash > 0 ||
-        payment.upi > 0 ||
-        payment.card > 0 ||
-        payment.bank > 0
-      ) {
-        throw new Error("Invalid credit payment.");
-      }
-      break;
-
-    case "MIXED": {
-      const activeMethods = [
-        payment.cash,
-        payment.upi,
-        payment.card,
-        payment.bank,
-        payment.credit,
-      ].filter((amount) => amount > 0);
-
-      if (activeMethods.length < 2) {
-        throw new Error("Mixed payment requires at least two payment methods.");
-      }
-
-      break;
-    }
-
-    default:
-      throw new Error("Invalid payment method.");
-  }
-
   return true;
 }

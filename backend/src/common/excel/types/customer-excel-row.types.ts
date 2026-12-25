@@ -21,6 +21,8 @@ export interface CustomerExcelRow {
 
   openingBalance: number;
 
+  creditLimit?: number;
+
   notes?: string;
 
   isActive: boolean;

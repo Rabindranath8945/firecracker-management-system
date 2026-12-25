@@ -87,7 +87,7 @@ export async function generateCustomerReport({
       },
 
       {
-        title: "Due",
+        title: "Current Due",
         key: "totalDue",
         width: 90,
         align: "right",
@@ -119,7 +119,7 @@ export async function generateCustomerReport({
       },
 
       {
-        label: "Outstanding Due",
+        label: "Current Receivable (All Dates)",
         value: `Rs. ${totalDue.toFixed(2)}`,
         highlight: true,
       },

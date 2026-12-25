@@ -1,347 +1,51 @@
+import { Types, type ClientSession } from "mongoose";
 import Settings from "../models/settings.model.js";
-import { ISettings } from "../interfaces/settings.interface.js";
+import type { ISettings } from "../interfaces/settings.interface.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+import { settingsScopeForBusiness } from "../helpers/settings-scope.js";
 
+type Section =
+  | "business"
+  | "users"
+  | "payment"
+  | "invoice"
+  | "tax"
+  | "numbering"
+  | "dataManagement"
+  | "notification"
+  | "appearance"
+  | "system"
+  | "security"
+  | "about";
 class SettingsRepository {
-  async create(data: Partial<ISettings>) {
-    return Settings.create(data);
-  }
-
-  async find() {
-    return Settings.findOne({
-      isActive: true,
-    });
-  }
-
-  async findById(id: string) {
-    return Settings.findById(id);
-  }
-
-  async findByBusinessId(businessId: string) {
-    return Settings.findOne({
-      "users.businessId": businessId,
-      isActive: true,
-    });
-  }
-
-  async update(id: string, data: Partial<ISettings>) {
-    return Settings.findByIdAndUpdate(id, data, {
-      new: true,
-      runValidators: true,
-    });
-  }
-
-  async updateBusiness(userId: string, business: ISettings["business"]) {
-    return Settings.findOneAndUpdate(
-      {
-        createdBy: userId,
-        isActive: true,
-      },
-      {
-        $set: {
-          business,
-        },
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async updateUsers(id: string, users: ISettings["users"]) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        users,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async updatePayment(id: string, payment: ISettings["payment"]) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        payment,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async updateInvoice(userId: string, invoice: ISettings["invoice"]) {
-    return Settings.findOneAndUpdate(
-      {
-        createdBy: userId,
-        isActive: true,
-      },
-      {
-        $set: {
-          invoice,
-        },
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async generateNextInvoiceNumber(userId: string) {
-    const settings = await Settings.findOneAndUpdate(
-      {
-        createdBy: userId,
-        isActive: true,
-      },
-      {
-        $inc: {
-          "invoice.nextNumber": 1,
-        },
-      },
-      {
-        new: false,
-        runValidators: true,
-      },
-    );
-
-    if (!settings) {
-      throw new Error("Settings not found for the authenticated user.");
-    }
-
-    const prefix = settings.invoice?.prefix?.trim().toUpperCase() || "INV";
-
-    const nextNumber = Math.max(1, Number(settings.invoice?.nextNumber ?? 1));
-
-    return `${prefix}-${nextNumber}`;
-  }
-
-  async getNextInvoiceNumber(userId: string) {
-    const settings = await Settings.findOneAndUpdate(
-      {
-        createdBy: userId,
-        isActive: true,
-      },
-      {
-        $inc: {
-          "invoice.nextNumber": 1,
-        },
-      },
-      {
-        new: false,
-      },
-    );
-
-    if (!settings) {
-      throw new Error("Settings not found for the authenticated user.");
-    }
-
-    const prefix = settings.invoice?.prefix?.trim().toUpperCase() || "INV";
-
-    const number = Math.max(1, Number(settings.invoice?.nextNumber ?? 1));
-
-    return `${prefix}-${number}`;
-  }
-
-  async updateTax(userId: string, tax: ISettings["tax"]) {
-    return Settings.findOneAndUpdate(
-      {
-        createdBy: userId,
-        isActive: true,
-      },
-      {
-        $set: {
-          tax,
-        },
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async findByUserId(userId: string) {
-    return Settings.findOne({
-      createdBy: userId,
-      isActive: true,
-    });
-  }
-
-  async updateNumbering(userId: string, numbering: ISettings["numbering"]) {
-    return Settings.findOneAndUpdate(
-      {
-        createdBy: userId,
-        isActive: true,
-      },
-      {
-        $set: {
-          numbering,
-        },
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async getNumberingPrefix(userId: string, type: keyof ISettings["numbering"]) {
-    const settings = await Settings.findOne({
-      createdBy: userId,
-      isActive: true,
-    }).select("numbering");
-
-    if (!settings) {
-      throw new Error("Settings not found for the authenticated user.");
-    }
-
-    const prefix = settings.numbering?.[type];
-
-    if (!prefix || !prefix.trim()) {
-      throw new Error(
-        `Number series prefix is not configured for ${String(type)}.`,
-      );
-    }
-
-    return prefix.trim().toUpperCase();
-  }
-
-  async updateDataManagement(
-    id: string,
-    dataManagement: ISettings["dataManagement"],
+  async findForBusiness(
+    businessId: string,
+    ownerId: string,
+    session?: ClientSession,
   ) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        dataManagement,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async updateNotification(
-    id: string,
-    notification: ISettings["notification"],
-  ) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        notification,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async updateAppearance(id: string, appearance: ISettings["appearance"]) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        appearance,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async updateSystem(id: string, system: ISettings["system"]) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        system,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async updateSecurity(id: string, security: ISettings["security"]) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        security,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-
-  async updateAbout(id: string, about: ISettings["about"]) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        about,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-  async existsByBusinessId(businessId: string) {
-    return Settings.exists({
-      "users.businessId": businessId,
-    });
-  }
-  async updateLogo(id: string, logo: string) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        "business.logo": logo,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-  async updatePaymentQr(id: string, qr: string) {
-    return Settings.findByIdAndUpdate(
-      id,
-      {
-        "payment.staticQr": qr,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-  }
-  /* ========================================================================== */
-  /* BUSINESS-SCOPED SETTINGS                                                   */
-  /* ========================================================================== */
-
-  async findProductSettingsByBusinessId(businessId: string, ownerId: string) {
-    return Settings.findOne({
-      "users.businessId": businessId,
-
-      createdBy: ownerId,
-
-      isActive: true,
-    })
-      .select("tax numbering dataManagement")
+    return Settings.findOne(
+      await settingsScopeForBusiness(businessId, ownerId, session),
+    )
+      .session(session ?? null)
       .exec();
   }
 
-  /* ========================================================================== */
-  /* BUSINESS-SCOPED NUMBERING                                                  */
-  /* ========================================================================== */
+  // Old report caller is deliberately fail-closed until report scoping is
+  // completed; it must never return the first active tenant's settings.
+  async find(workspace?: BusinessWorkspace) {
+    if (!workspace)
+      throw new Error("Verified business workspace required for settings.");
+    return this.findForBusiness(workspace.businessId, workspace.ownerId);
+  }
+
+  // Translate once through the actual Business record; the existing unique
+  // public code index remains the canonical uniqueness constraint.
+  async findProductSettingsByBusinessId(businessId: string, ownerId: string) {
+    return Settings.findOne(await settingsScopeForBusiness(businessId, ownerId))
+      .select("tax numbering dataManagement")
+      .lean()
+      .exec();
+  }
 
   async getNumberingPrefixByBusinessId(
     businessId: string,
@@ -352,21 +56,48 @@ class SettingsRepository {
       businessId,
       ownerId,
     );
-
-    if (!settings) {
-      throw new Error("Settings not found for the selected business.");
-    }
-
-    const prefix = settings.numbering?.[type];
-
-    if (typeof prefix !== "string" || !prefix.trim()) {
+    const prefix = settings?.numbering?.[type];
+    if (typeof prefix !== "string" || !prefix.trim())
       throw new Error(
-        `Number series prefix is not configured for ${String(type)}.`,
+        "Number series prefix is not configured for this business: " + type,
       );
-    }
-
     return prefix.trim().toUpperCase();
   }
-}
 
+  // Settings identity, audit metadata and invoice allocation are server-owned.
+  // Update only validated individual fields, not an entire nested subdocument.
+  async updateSection(
+    workspace: BusinessWorkspace,
+    section: Section,
+    fields: Record<string, unknown>,
+  ) {
+    const scope = await settingsScopeForBusiness(
+      workspace.businessId,
+      workspace.ownerId,
+    );
+    const set: Record<string, unknown> = {
+      updatedBy: new Types.ObjectId(workspace.userId),
+    };
+    for (const [field, value] of Object.entries(fields)) {
+      if (
+        !/^[a-zA-Z][a-zA-Z0-9]*$/.test(field) ||
+        ["__proto__", "constructor", "prototype"].includes(field)
+      )
+        throw new Error("Invalid settings field.");
+      if (
+        section === "users" &&
+        (field === "businessId" || field === "businessQr")
+      )
+        throw new Error("Business identity cannot be changed.");
+      if (section === "invoice" && field === "nextNumber")
+        throw new Error("Invoice sequence is managed by the server.");
+      if (value !== undefined) set[section + "." + field] = value;
+    }
+    return Settings.findOneAndUpdate(
+      scope,
+      { $set: set },
+      { new: true, runValidators: true },
+    ).exec();
+  }
+}
 export default new SettingsRepository();

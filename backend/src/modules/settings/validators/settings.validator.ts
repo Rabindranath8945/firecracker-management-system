@@ -21,7 +21,7 @@ export const businessSchema = z.object({
 
   ownerName: z.string().trim().min(2).max(100),
 
-  phone: z.string().trim().min(10).max(15),
+  phone: z.string().trim().max(30),
 
   logo: z.string(),
 
@@ -57,7 +57,7 @@ export const usersSchema = z.object({
 
   defaultRole: z.enum(SETTINGS_DEFAULT_ROLE),
 
-  maxDevices: z.number().min(1).max(20),
+  maxDevices: z.number().int().min(1).max(20),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -77,7 +77,7 @@ export const paymentSchema = z.object({
 
   showQrOnInvoice: z.boolean(),
 
-  qrExpirySeconds: z.number().min(60).max(1800).default(300),
+  qrExpirySeconds: z.number().int().min(60).max(1800),
 
   showMerchantName: z.boolean(),
 
@@ -95,9 +95,9 @@ export const paymentSchema = z.object({
 /* -------------------------------------------------------------------------- */
 
 export const invoiceSchema = z.object({
-  prefix: z.string(),
+  prefix: z.string().trim().min(1).max(30),
 
-  nextNumber: z.number().min(1),
+  nextNumber: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
 
   footer: z.string(),
 
@@ -133,17 +133,17 @@ export const taxSchema = z.object({
 /* -------------------------------------------------------------------------- */
 
 export const numberingSchema = z.object({
-  product: z.string(),
+  product: z.string().trim().min(1).max(30),
 
-  customer: z.string(),
+  customer: z.string().trim().min(1).max(30),
 
-  supplier: z.string(),
+  supplier: z.string().trim().min(1).max(30),
 
-  purchase: z.string(),
+  purchase: z.string().trim().min(1).max(30),
 
-  sale: z.string(),
+  sale: z.string().trim().min(1).max(30),
 
-  expense: z.string(),
+  expense: z.string().trim().min(1).max(30),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -203,7 +203,7 @@ export const systemSchema = z.object({
 
   dateFormat: z.enum(SETTINGS_DATE_FORMAT),
 
-  decimalPlaces: z.number().min(0).max(4),
+  decimalPlaces: z.number().int().min(0).max(4),
 });
 
 /* -------------------------------------------------------------------------- */

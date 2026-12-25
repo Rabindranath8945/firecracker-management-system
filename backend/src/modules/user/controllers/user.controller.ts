@@ -2,7 +2,9 @@ import type { Request, Response } from "express";
 
 import UserService from "../services/user.service.js";
 
-import type { IUser } from "../models/user.model.js";
+import { employeeAccess } from "../services/employee-access.service.js";
+import { ApiError } from "../../../common/errors/ApiErrors.js";
+import { requireOwnedWorkspace } from "../../business/utils/require-owned-workspace.js";
 
 class UserController {
   /* -------------------------------------------------------------------------- */
@@ -31,250 +33,54 @@ class UserController {
   /*                              Employee Create                               */
   /* -------------------------------------------------------------------------- */
 
-  async createEmployee(req: Request, res: Response) {
-    const ownerId = req.user?.userId;
-
-    if (!ownerId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized.",
-      });
-    }
-
-    const employee = await UserService.createEmployee({
-      ...req.body,
-      owner: ownerId,
-      isOwner: false,
-    });
-
-    return res.status(201).json({
-      success: true,
-      message: "Employee created successfully.",
-      data: employee,
-    });
-  }
-
-  /* -------------------------------------------------------------------------- */
-  /*                              Get Employees                                 */
-  /* -------------------------------------------------------------------------- */
-
-  async getEmployees(req: Request, res: Response) {
-    const ownerId = req.user?.userId;
-
-    if (!ownerId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized.",
-      });
-    }
-
-    const employees = await UserService.getEmployees(ownerId);
-
-    return res.status(200).json({
-      success: true,
-      data: employees,
-    });
-  }
-
-  /* -------------------------------------------------------------------------- */
-  /*                           Get Employee By ID                               */
-  /* -------------------------------------------------------------------------- */
-
-  async getEmployeeById(req: Request, res: Response) {
-    const ownerId = req.user?.userId;
-    const employeeId = String(req.params.id);
-
-    if (!ownerId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized.",
-      });
-    }
-
-    const employee = await UserService.getEmployeeById(employeeId);
-
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found.",
-      });
-    }
-
-    /*
-     * Prevent an owner/manager from accessing an unrelated
-     * employee belonging to another business owner.
-     */
-    if (employee.owner?.toString() !== ownerId) {
-      return res.status(403).json({
-        success: false,
-        message: "You do not have access to this employee.",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      data: employee,
-    });
-  }
-
-  /* -------------------------------------------------------------------------- */
-  /*                              Update Employee                               */
-  /* -------------------------------------------------------------------------- */
-
-  async updateEmployee(req: Request, res: Response) {
-    const ownerId = req.user?.userId;
-    const employeeId = String(req.params.id);
-
-    if (!ownerId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized.",
-      });
-    }
-
-    const employee = await UserService.getEmployeeById(employeeId);
-
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found.",
-      });
-    }
-
-    if (employee.owner?.toString() !== ownerId) {
-      return res.status(403).json({
-        success: false,
-        message: "You do not have access to this employee.",
-      });
-    }
-
-    /*
-     * Never allow employee ownership or owner role to be
-     * changed through this endpoint.
-     */
-    const { owner, isOwner, googleId, createdBy, ...updateData } = req.body;
-
-    void owner;
-    void isOwner;
-    void googleId;
-    void createdBy;
-
-    const updatedEmployee = await UserService.updateEmployee(
-      employeeId,
-      updateData,
+  async createEmployee(req: Request, _res: Response) {
+    await requireOwnedWorkspace(req.user!.userId);
+    throw new ApiError(
+      409,
+      "Use a verified Google invitation or join request.",
     );
-
-    if (!updatedEmployee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found.",
-      });
-    }
-
-    return res.status(200).json({
+  }
+  async getEmployees(req: Request, res: Response) {
+    return res.json({
       success: true,
-      message: "Employee updated successfully.",
-      data: updatedEmployee,
+      data: await employeeAccess.list(req.user!.userId),
     });
   }
-
-  /* -------------------------------------------------------------------------- */
-  /*                           Toggle Employee Status                           */
-  /* -------------------------------------------------------------------------- */
-
+  async getEmployeeById(req: Request, res: Response) {
+    return res.json({
+      success: true,
+      data: await employeeAccess.get(req.user!.userId, String(req.params.id)),
+    });
+  }
+  async updateEmployee(req: Request, res: Response) {
+    return res.json({
+      success: true,
+      data: await employeeAccess.update(
+        req.user!.userId,
+        String(req.params.id),
+        req.body,
+      ),
+    });
+  }
   async toggleEmployeeStatus(req: Request, res: Response) {
-    const ownerId = req.user?.userId;
-    const employeeId = String(req.params.id);
-
-    if (!ownerId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized.",
-      });
-    }
-
-    const employee = await UserService.getEmployeeById(employeeId);
-
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found.",
-      });
-    }
-
-    if (employee.owner?.toString() !== ownerId) {
-      return res.status(403).json({
-        success: false,
-        message: "You do not have access to this employee.",
-      });
-    }
-
-    const updatedEmployee = await UserService.toggleEmployeeStatus(employeeId);
-
-    if (!updatedEmployee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found.",
-      });
-    }
-
-    return res.status(200).json({
+    return res.json({
       success: true,
-      message: "Employee status updated successfully.",
-      data: updatedEmployee,
+      data: await employeeAccess.setStatus(
+        req.user!.userId,
+        String(req.params.id),
+      ),
     });
   }
-
-  /* -------------------------------------------------------------------------- */
-  /*                              Delete Employee                               */
-  /* -------------------------------------------------------------------------- */
-
   async deleteEmployee(req: Request, res: Response) {
-    const ownerId = req.user?.userId;
-    const employeeId = String(req.params.id);
-
-    if (!ownerId) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized.",
-      });
-    }
-
-    const employee = await UserService.getEmployeeById(employeeId);
-
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found.",
-      });
-    }
-
-    if (employee.owner?.toString() !== ownerId) {
-      return res.status(403).json({
-        success: false,
-        message: "You do not have access to this employee.",
-      });
-    }
-
-    const deletedEmployee = await UserService.deleteEmployee(employeeId);
-
-    if (!deletedEmployee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found.",
-      });
-    }
-
-    return res.status(200).json({
+    return res.json({
       success: true,
-      message: "Employee deactivated successfully.",
-      data: deletedEmployee,
+      data: await employeeAccess.setStatus(
+        req.user!.userId,
+        String(req.params.id),
+        true,
+      ),
     });
   }
-
-  /* -------------------------------------------------------------------------- */
-  /*                           Assign Business                                  */
-  /* -------------------------------------------------------------------------- */
 
   async setCurrentBusiness(req: Request, res: Response) {
     const userId = req.user?.userId;

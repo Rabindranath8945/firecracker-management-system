@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
 
 import { hasOwnField } from "./migration-integrity.js";
-
 import type { MigrationPlan, MigrationPlanItem } from "./migration.types.js";
 
 /* ========================================================================== */
@@ -10,6 +9,10 @@ import type { MigrationPlan, MigrationPlanItem } from "./migration.types.js";
 
 const OWNERSHIP_POLICY: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
+    customers: Object.freeze(["businessId"]),
+
+    customerpayments: Object.freeze(["businessId"]),
+
     suppliers: Object.freeze(["businessId"]),
 
     supplierpayments: Object.freeze(["businessId"]),
@@ -27,9 +30,7 @@ const OWNERSHIP_POLICY: Readonly<Record<string, readonly string[]>> =
 
 function rejectItem(item: MigrationPlanItem, reason: string): never {
   throw new Error(
-    `Migration policy violation: ` +
-      `${item.collection}/${item.identifier}. ` +
-      reason,
+    `Migration policy violation: ${item.collection}/${item.identifier}. ${reason}`,
   );
 }
 
@@ -76,9 +77,7 @@ function validateDirectionAssignment(
     rejectItem(item, "Existing stock direction cannot be replaced.");
   }
 
-  const transactionType = item.previous.type;
-
-  switch (transactionType) {
+  switch (item.previous.type) {
     case "PURCHASE":
       if (value !== "IN") {
         rejectItem(item, "Purchase direction must be IN.");
@@ -108,9 +107,7 @@ function validateOwnershipItem(
     rejectItem(item, "Collection is not authorized.");
   }
 
-  const allowedFields = OWNERSHIP_POLICY[item.collection]!;
-
-  const trustedFields = new Set(allowedFields);
+  const trustedFields = new Set(OWNERSHIP_POLICY[item.collection]!);
 
   for (const field of item.allowedFields) {
     if (!trustedFields.has(field)) {
@@ -158,7 +155,7 @@ export function assertOwnershipMigrationPolicy(plan: MigrationPlan): void {
   for (const summary of plan.collections) {
     if (!hasOwnField(OWNERSHIP_POLICY, summary.collection)) {
       throw new Error(
-        `Unauthorized migration collection: ` + summary.collection,
+        `Unauthorized migration collection: ${summary.collection}`,
       );
     }
   }

@@ -26,7 +26,6 @@ const SubCategorySchema = new Schema<ISubCategory>(
     subCategoryCode: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       uppercase: true,
     },
@@ -132,21 +131,7 @@ SubCategorySchema.virtual("productCount", {
 /* LEGACY INDEXES                                                             */
 /* ========================================================================== */
 
-/**
- * Preserve existing indexes until Product,
- * Import/Export and numbering migration
- * are completed.
- */
-
-SubCategorySchema.index(
-  {
-    category: 1,
-    name: 1,
-  },
-  {
-    unique: true,
-  },
-);
+// Legacy unique category/name index is superseded by the business/category/name index below.
 
 SubCategorySchema.index({
   category: 1,

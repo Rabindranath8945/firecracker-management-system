@@ -46,8 +46,6 @@ export function mapExcelRows(
   /* VALIDATE MAPPING CONFIGURATION                                           */
   /* ------------------------------------------------------------------------ */
 
-  const mappedFields = new Set<string>();
-
   const normalizedMappings = new Set<string>();
 
   for (const [header, field] of mappingEntries) {
@@ -66,12 +64,6 @@ export function mapExcelRows(
     if (!isSafeField(field)) {
       throw new Error(`Invalid Excel mapping field: ${field}.`);
     }
-
-    if (mappedFields.has(field)) {
-      throw new Error(`Duplicate Excel mapping field: ${field}.`);
-    }
-
-    mappedFields.add(field);
   }
 
   /* ------------------------------------------------------------------------ */
@@ -94,7 +86,7 @@ export function mapExcelRows(
   /* RESOLVE COLUMN MAPPING                                                   */
   /* ------------------------------------------------------------------------ */
 
-  const resolvedMapping = mappingEntries.map(([excelColumn, field]) => ({
+  const candidates = mappingEntries.map(([excelColumn, field]) => ({
     excelColumn,
 
     field,
@@ -102,20 +94,32 @@ export function mapExcelRows(
     actualHeader: availableHeaders.get(normalizeHeader(excelColumn)),
   }));
 
+  // Aliases are allowed, but two supplied columns for one field are ambiguous.
+  const resolvedMapping = candidates.filter(
+    (entry) => entry.actualHeader !== undefined,
+  );
+  const suppliedFields = new Set<string>();
+  for (const entry of resolvedMapping) {
+    if (suppliedFields.has(entry.field)) {
+      throw new Error(
+        `Multiple Excel columns supplied for field: ${entry.field}.`,
+      );
+    }
+    suppliedFields.add(entry.field);
+  }
+
   /* ------------------------------------------------------------------------ */
   /* VALIDATE REQUIRED FIELDS                                                 */
   /* ------------------------------------------------------------------------ */
 
   for (const requiredField of requiredFields) {
-    const column = resolvedMapping.find(
-      (entry) => entry.field === requiredField,
-    );
+    const column = candidates.find((entry) => entry.field === requiredField);
 
     if (!column) {
       throw new Error(`Required field is not configured: ${requiredField}.`);
     }
 
-    if (!column.actualHeader) {
+    if (!suppliedFields.has(requiredField)) {
       throw new Error(
         `Required Excel column is missing: ${column.excelColumn}.`,
       );

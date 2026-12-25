@@ -1,9 +1,8 @@
-import { ClientSession } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import Sale from "../models/sales.model.js";
-import { ISale } from "../interfaces/sales.interface.js";
-import { ISaleInvoice } from "../interfaces/sale-invoice.interface.js";
-
-interface SaleQueryOptions {
+import type { ISale } from "../interfaces/sales.interface.js";
+import type { ISaleInvoice } from "../interfaces/sale-invoice.interface.js";
+export interface SaleQueryOptions {
   page?: number;
   limit?: number;
   search?: string;
@@ -16,45 +15,77 @@ interface SaleQueryOptions {
   sort?: string;
   order?: "asc" | "desc";
 }
-
+const fields = "customerCode name mobile email address gstNo";
+const sortFields = new Set([
+  "saleDate",
+  "createdAt",
+  "updatedAt",
+  "saleNo",
+  "invoiceNo",
+  "grandTotal",
+  "paidAmount",
+  "dueAmount",
+  "paymentStatus",
+]);
+const esc = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 class SalesRepository {
-  async create(data: Partial<ISale>, session?: ClientSession) {
-    const [sale] = await Sale.create([data], {
-      session,
-    });
-
+  private scope(businessId?: string) {
+    if (!businessId || !Types.ObjectId.isValid(businessId))
+      throw new Error("Verified sales business scope required.");
+    return { businessId: new Types.ObjectId(businessId) };
+  }
+  private customerPopulation(businessId?: string) {
+    return { path: "customer", match: this.scope(businessId), select: fields };
+  }
+  async create(
+    data: Partial<ISale>,
+    session?: ClientSession,
+    businessId?: string,
+  ) {
+    const scope = this.scope(businessId);
+    if (!session?.inTransaction())
+      throw new Error("Active sale transaction required.");
+    const [sale] = await Sale.create([{ ...data, ...scope }], { session });
+    if (!sale) throw new Error("Sale not created.");
     return sale;
   }
-
-  async find() {
-    return Sale.find();
+  async find(businessId?: string) {
+    return Sale.find(this.scope(businessId));
   }
-
-  async clearBusinessData(businessId: string) {
-    return Sale.deleteMany({
-      businessId,
-    });
+  async clearBusinessData(
+    _businessId: string,
+  ): Promise<{ acknowledged: boolean; deletedCount: number }> {
+    throw new Error(
+      "Sales data clearing disabled pending coordinated backup/restore audit.",
+    );
   }
-
-  async findById(id: string, session?: ClientSession) {
-    return Sale.findById(id)
-      .populate("customer", "customerCode name mobile address gstNo")
-      .session(session ?? null);
+  async findById(id: string, session?: ClientSession, businessId?: string) {
+    if (!Types.ObjectId.isValid(id)) return null;
+    const query = Sale.findOne({ ...this.scope(businessId), _id: id }).populate(
+      this.customerPopulation(businessId),
+    );
+    if (session) query.session(session);
+    return query.exec();
   }
-
-  async findBySaleNo(saleNo: string) {
+  async findRawById(id: string, businessId: string, session: ClientSession) {
+    if (!Types.ObjectId.isValid(id)) return null;
+    return Sale.findOne({ ...this.scope(businessId), _id: id })
+      .session(session)
+      .exec();
+  }
+  async findBySaleNo(saleNo: string, businessId?: string) {
     return Sale.findOne({
-      saleNo,
+      ...this.scope(businessId),
+      saleNo: saleNo.trim().toUpperCase(),
     });
   }
-
-  async findByInvoiceNo(invoiceNo: string) {
+  async findByInvoiceNo(invoiceNo: string, businessId?: string) {
     return Sale.findOne({
-      invoiceNo,
+      ...this.scope(businessId),
+      invoiceNo: invoiceNo.trim().toUpperCase(),
     });
   }
-
-  async findAll(options: SaleQueryOptions = {}) {
+  async findAll(options: SaleQueryOptions = {}, businessId?: string) {
     const {
       page = 1,
       limit = 20,
@@ -68,245 +99,226 @@ class SalesRepository {
       sort = "saleDate",
       order = "desc",
     } = options;
-
     const query: Record<string, unknown> = {
+      ...this.scope(businessId),
       isActive,
     };
-
-    /* ---------------------------------------------------------------------- */
-    /* Search                                                                 */
-    /* ---------------------------------------------------------------------- */
-
-    if (search) {
-      query.$or = [
-        {
-          saleNo: new RegExp(search, "i"),
-        },
-        {
-          invoiceNo: new RegExp(search, "i"),
-        },
-      ];
+    if (search?.trim()) {
+      const keyword = new RegExp(esc(search.trim().slice(0, 120)), "i");
+      query.$or = [{ saleNo: keyword }, { invoiceNo: keyword }];
     }
-
-    /* ---------------------------------------------------------------------- */
-    /* Customer                                                               */
-    /* ---------------------------------------------------------------------- */
-
-    if (customer) {
-      query.customer = customer;
+    if (customer !== undefined) {
+      if (!Types.ObjectId.isValid(customer))
+        throw new Error("Invalid customer id.");
+      query.customer = new Types.ObjectId(customer);
     }
-
-    /* ---------------------------------------------------------------------- */
-    /* Payment Status                                                          */
-    /* ---------------------------------------------------------------------- */
-
-    if (paymentStatus) {
+    if (paymentStatus !== undefined) {
+      if (!["PAID", "PARTIAL", "DUE"].includes(paymentStatus))
+        throw new Error("Invalid payment status.");
       query.paymentStatus = paymentStatus;
     }
-
-    /* ---------------------------------------------------------------------- */
-    /* Payment Method                                                          */
-    /* ---------------------------------------------------------------------- */
-
-    if (paymentMethod) {
+    if (paymentMethod !== undefined) {
+      if (
+        !["CASH", "UPI", "CARD", "BANK", "CREDIT", "MIXED"].includes(
+          paymentMethod,
+        )
+      )
+        throw new Error("Invalid payment method.");
       query["payment.method"] = paymentMethod;
     }
-
-    /* ---------------------------------------------------------------------- */
-    /* Date Filter                                                             */
-    /* ---------------------------------------------------------------------- */
-
     if (fromDate || toDate) {
-      const dateQuery: Record<string, Date> = {};
-
+      const range: Record<string, Date> = {};
       if (fromDate) {
-        dateQuery.$gte = fromDate;
+        if (!Number.isFinite(fromDate.getTime()))
+          throw new Error("Invalid from date.");
+        range.$gte = fromDate;
       }
-
       if (toDate) {
-        dateQuery.$lte = toDate;
+        if (!Number.isFinite(toDate.getTime()))
+          throw new Error("Invalid to date.");
+        range.$lte = toDate;
       }
-
-      query.saleDate = dateQuery;
+      if (fromDate && toDate && fromDate > toDate)
+        throw new Error("Invalid sale date range.");
+      query.saleDate = range;
     }
-
-    /* ---------------------------------------------------------------------- */
-    /* Pagination                                                              */
-    /* ---------------------------------------------------------------------- */
-
-    const skip = (page - 1) * limit;
-
+    const p =
+        Number.isSafeInteger(page) && page > 0 ? Math.min(page, 1000000) : 1,
+      l = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 100) : 20;
     const [items, total] = await Promise.all([
       Sale.find(query)
-        .populate("customer")
+        .populate(this.customerPopulation(businessId))
         .sort({
-          [sort]: order === "asc" ? 1 : -1,
+          [sortFields.has(sort) ? sort : "saleDate"]: order === "asc" ? 1 : -1,
+          _id: 1,
         })
-        .skip(skip)
-        .limit(limit),
-
+        .skip((p - 1) * l)
+        .limit(l)
+        .exec(),
       Sale.countDocuments(query),
     ]);
-
-    const totalPages = Math.ceil(total / limit);
-
+    const totalPages = Math.ceil(total / l);
     return {
       items,
-
       pagination: {
-        page,
-        limit,
+        page: p,
+        limit: l,
         total,
         totalPages,
-        hasNextPage: page < totalPages,
-        hasPreviousPage: page > 1,
+        hasNextPage: p < totalPages,
+        hasPreviousPage: p > 1,
       },
     };
   }
-
-  async getTodaySummary() {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
-
-    const summary = await Sale.aggregate([
+  async getTodaySummary(businessId?: string) {
+    // Indian business date, independent of the server's local timezone.
+    const offset = 330 * 60 * 1000,
+      shifted = new Date(Date.now() + offset);
+    const start = new Date(
+      Date.UTC(
+        shifted.getUTCFullYear(),
+        shifted.getUTCMonth(),
+        shifted.getUTCDate(),
+      ) - offset,
+    );
+    const end = new Date(start.getTime() + 86400000);
+    const rows = await Sale.aggregate([
       {
         $match: {
+          ...this.scope(businessId),
           isActive: true,
-          saleDate: {
-            $gte: start,
-            $lte: end,
-          },
-        },
-      },
-      {
-        $project: {
-          grandTotal: 1,
-          items: 1,
+          saleDate: { $gte: start, $lt: end },
         },
       },
       {
         $group: {
           _id: null,
-
-          todaySales: {
-            $sum: "$grandTotal",
-          },
-
-          todayOrders: {
-            $sum: 1,
-          },
-
-          itemsSold: {
-            $sum: {
-              $sum: "$items.quantity",
-            },
-          },
-
+          todaySales: { $sum: "$grandTotal" },
+          todayOrders: { $sum: 1 },
+          itemsSold: { $sum: { $sum: "$items.quantity" } },
           todayProfit: {
             $sum: {
-              $sum: "$items.profit",
+              $subtract: [
+                { $sum: "$items.profit" },
+                { $ifNull: ["$discount", 0] },
+              ],
             },
           },
         },
       },
+      {
+        $project: {
+          _id: 0,
+          todaySales: 1,
+          todayOrders: 1,
+          itemsSold: 1,
+          todayProfit: 1,
+        },
+      },
     ]);
-
     return (
-      summary[0] ?? {
-        todaySales: 0,
-        todayOrders: 0,
-        itemsSold: 0,
-        todayProfit: 0,
-      }
+      rows[0] ?? { todaySales: 0, todayOrders: 0, itemsSold: 0, todayProfit: 0 }
     );
   }
-
-  async getSaleCodes(session?: ClientSession) {
-    return Sale.find()
+  async getSaleCodes(session?: ClientSession, businessId?: string) {
+    const query = Sale.find(this.scope(businessId))
       .select("saleNo -_id")
-      .session(session ?? null)
       .lean();
+    if (session) query.session(session);
+    return query.exec();
   }
-
-  async update(id: string, data: Partial<ISale>, session?: ClientSession) {
-    return Sale.findByIdAndUpdate(id, data, {
-      new: true,
-      runValidators: true,
-      session,
-    });
+  async getInvoiceCodes(session: ClientSession, businessId: string) {
+    return Sale.find(this.scope(businessId))
+      .select("invoiceNo -_id")
+      .session(session)
+      .lean()
+      .exec();
   }
-  async delete(id: string, session?: ClientSession) {
-    return Sale.findByIdAndDelete(id, {
-      session,
-    });
+  async update(
+    id: string,
+    data: Partial<ISale>,
+    session?: ClientSession,
+    businessId?: string,
+  ) {
+    const scope = this.scope(businessId);
+    if (!session?.inTransaction())
+      throw new Error("Active sale transaction required.");
+    const fields = [
+      "customer",
+      "payment",
+      "paymentStatus",
+      "paidAmount",
+      "dueAmount",
+      "notes",
+      "isActive",
+      "updatedBy",
+    ] as const;
+    const changes = Object.fromEntries(
+      fields.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]),
+    );
+    return Sale.findOneAndUpdate(
+      { ...scope, _id: id, isActive: true },
+      { $set: changes },
+      { returnDocument: "after", runValidators: true, session },
+    );
   }
-
-  async findAllForExport() {
-    return Sale.find({
-      isActive: true,
-    })
-      .populate("customer")
-      .populate("items.product")
-      .sort({
-        saleDate: -1,
-      });
+  async delete(_id: string, _session?: ClientSession): Promise<ISale | null> {
+    throw new Error(
+      "Hard deletion of sales is prohibited. Use the transactional cancellation workflow.",
+    );
   }
-
+  async findAllForExport(businessId?: string) {
+    return Sale.find({ ...this.scope(businessId), isActive: true })
+      .populate(this.customerPopulation(businessId))
+      .sort({ saleDate: -1, _id: 1 })
+      .exec();
+  }
   async findAllForBusinessExport(businessId: string) {
-    return Sale.find({
-      businessId,
-      isActive: true,
-    })
-      .populate("customer", "customerCode name mobile email address gstNo")
-      .sort({
-        saleDate: -1,
-      })
-      .lean();
+    return Sale.find({ ...this.scope(businessId), isActive: true })
+      .populate(this.customerPopulation(businessId))
+      .sort({ saleDate: -1, _id: 1 })
+      .lean()
+      .exec();
   }
-
   async findBySaleNoForBusiness(saleNo: string, businessId: string) {
     return Sale.findOne({
-      saleNo,
-      businessId,
+      ...this.scope(businessId),
+      saleNo: saleNo.trim().toUpperCase(),
     })
       .lean()
       .exec();
   }
-
   async findByInvoiceNoForBusiness(invoiceNo: string, businessId: string) {
     return Sale.findOne({
-      invoiceNo,
-      businessId,
+      ...this.scope(businessId),
+      invoiceNo: invoiceNo.trim().toUpperCase(),
     })
       .lean()
       .exec();
   }
-
-  async bulkCreate(sales: Partial<ISale>[]) {
-    return Sale.insertMany(sales, {
-      ordered: false,
-    });
+  async bulkCreate(_sales: Partial<ISale>[]): Promise<ISale[]> {
+    throw new Error(
+      "Direct sale import is disabled until transactional import integration is complete.",
+    );
   }
-
-  async findBySaleNos(saleNos: string[]) {
+  async findBySaleNos(saleNos: string[], businessId?: string) {
     return Sale.find({
-      saleNo: {
-        $in: saleNos,
-      },
+      ...this.scope(businessId),
+      saleNo: { $in: saleNos },
     }).select("saleNo");
   }
-
-  async findInvoiceById(id: string): Promise<ISaleInvoice | null> {
-    return Sale.findById(id)
+  async findInvoiceById(
+    id: string,
+    businessId?: string,
+  ): Promise<ISaleInvoice | null> {
+    if (!Types.ObjectId.isValid(id)) return null;
+    return Sale.findOne({ ...this.scope(businessId), _id: id, isActive: true })
       .select(
         "businessId saleNo invoiceNo saleDate customer items subtotal discount taxAmount grandTotal paidAmount dueAmount payment paymentStatus notes",
       )
-      .populate("customer", "customerCode name mobile email address gstNo")
-      .lean<ISaleInvoice>();
+      .populate(this.customerPopulation(businessId))
+      .lean<ISaleInvoice>()
+      .exec();
   }
 }
-
 export default new SalesRepository();

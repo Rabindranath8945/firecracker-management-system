@@ -9,6 +9,10 @@ export type NotificationType =
   | "SYSTEM";
 
 export interface INotification extends Document {
+  businessId?: Types.ObjectId;
+  scope?: "ACCOUNT" | "BUSINESS";
+  eventKey?: string;
+  dismissedAt?: Date;
   title: string;
 
   message: string;

@@ -1,142 +1,167 @@
-import * as XLSX from "xlsx";
+import { ApiError } from "../../../common/errors/ApiErrors.js";
+import { isExcelMoney } from "../../../common/excel/utils/excel-money.js";
+import { parseExpenseDate } from "../../expense/utils/expense-values.js";
+import {
+  readFinancialWorkbook,
+  writeFinancialWorkbook,
+} from "../../../common/excel/utils/financial-workbook.js";
 import { Types } from "mongoose";
-
 import PurchaseRepository from "../../purchase/repositories/purchase.repository.js";
-
+import PurchaseService from "../../purchase/services/purchase.service.js";
+import { resolveBusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+import {
+  PURCHASE_PAYMENT_METHODS,
+  PURCHASE_PAYMENT_STATUS,
+} from "../../purchase/constants/purchase.constants.js";
 import type {
-  IPurchase,
-  IPurchaseItem,
   PurchasePaymentMethod,
   PurchaseStatus,
 } from "../../purchase/interfaces/purchase.interface.js";
-
 import type { ImportResult } from "../types/import-export.types.js";
 
-/* -------------------------------------------------------------------------- */
-/* XLSX                                                                        */
-/* -------------------------------------------------------------------------- */
-
-const xlsxUtils = XLSX.utils;
-
-/* -------------------------------------------------------------------------- */
-/* SERVICE                                                                     */
-/* -------------------------------------------------------------------------- */
-
+const text = (value: unknown) => String(value ?? "").trim();
+function identifier(value: unknown, label: string) {
+  const id = text(value);
+  if (!Types.ObjectId.isValid(id)) throw new Error(`Invalid ${label}.`);
+  return id.toLowerCase();
+}
+function number(value: unknown, label: string, monetary = true) {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value.trim())
+        ? Number(value.trim())
+        : NaN;
+  if (!Number.isFinite(n) || n < 0 || (monetary && !isExcelMoney(n)))
+    throw new Error(`Invalid ${label}.`);
+  return monetary ? Math.round(n * 100) / 100 : n;
+}
+function date(value: unknown, label: string) {
+  const result = parseExpenseDate(value);
+  if (!Number.isFinite(result.getTime())) throw new Error(`Invalid ${label}.`);
+  return result;
+}
+function formatDate(value: unknown) {
+  if (!value) return "";
+  return date(value, "date").toISOString();
+}
+function itemsFrom(value: unknown) {
+  let parsed: unknown;
+  try {
+    parsed = typeof value === "string" ? JSON.parse(value) : value;
+  } catch {
+    throw new Error("Invalid items JSON.");
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 500)
+    throw new Error("Purchase requires 1–500 items.");
+  return parsed.map((row: unknown) => {
+    if (!row || typeof row !== "object" || Array.isArray(row))
+      throw new Error("Invalid purchase item.");
+    const record = row as Record<string, unknown>;
+    const product =
+      record.product &&
+      typeof record.product === "object" &&
+      "_id" in record.product
+        ? record.product._id
+        : record.product;
+    return {
+      product: identifier(product, "product ID"),
+      quantity: number(record.quantity, "quantity", false),
+      purchasePrice: number(record.purchasePrice, "purchasePrice"),
+      sellingPrice: number(record.sellingPrice, "sellingPrice"),
+      discount: number(record.discount ?? 0, "discount", false),
+    };
+  });
+}
 class PurchaseImportExportService {
-  /* ------------------------------------------------------------------------ */
-  /* EXPORT PURCHASES                                                         */
-  /* ------------------------------------------------------------------------ */
-
-  async exportPurchases(businessId: string): Promise<Buffer> {
-    this.validateBusinessId(businessId);
-
-    const purchases =
-      await PurchaseRepository.findAllForBusinessExport(businessId);
-
+  private async workspace(businessId: string, userId?: string) {
+    // Legacy dispatcher still compiles, but an unchecked business ID cannot
+    // authorize an import or export. Supply the authenticated actor explicitly.
+    if (
+      !userId ||
+      !Types.ObjectId.isValid(userId) ||
+      !Types.ObjectId.isValid(businessId)
+    )
+      throw new ApiError(
+        403,
+        "Verified purchase import/export actor required.",
+      );
+    const workspace = await resolveBusinessWorkspace(userId, "PURCHASES");
+    if (!workspace || workspace.businessId !== businessId.toLowerCase())
+      throw new ApiError(403, "Purchase import/export business access denied.");
+    return workspace;
+  }
+  async exportPurchases(businessId: string, userId?: string): Promise<Buffer> {
+    const workspace = await this.workspace(businessId, userId);
+    const purchases = await PurchaseService.exportExcel(workspace);
     const headers = [
       "businessId",
       "purchaseNo",
       "invoiceNo",
       "purchaseDate",
       "dueDate",
-
       "supplierId",
       "supplierCode",
       "supplierName",
       "supplierMobile",
-
       "subtotal",
       "taxAmount",
       "discount",
       "transportCharge",
       "grandTotal",
-
       "paidAmount",
       "dueAmount",
-
       "paymentMethod",
       "paymentStatus",
-
       "notes",
-
       "items",
     ];
-
     const rows: unknown[][] = purchases.map((purchase) => {
       const supplier =
         purchase.supplier && typeof purchase.supplier === "object"
           ? purchase.supplier
           : null;
-
       return [
-        String(purchase.businessId ?? businessId),
-
-        String(purchase.purchaseNo ?? ""),
-
-        String(purchase.invoiceNo ?? ""),
-
+        String(purchase.businessId),
+        purchase.purchaseNo,
+        purchase.invoiceNo,
         formatDate(purchase.purchaseDate),
-
         formatDate(purchase.dueDate),
-
         supplier && "_id" in supplier ? String(supplier._id) : "",
-
         supplier && "supplierCode" in supplier
           ? String(supplier.supplierCode ?? "")
           : "",
-
         supplier && "name" in supplier ? String(supplier.name ?? "") : "",
-
         supplier && "mobile" in supplier ? String(supplier.mobile ?? "") : "",
-
-        Number(purchase.subtotal ?? 0),
-
-        Number(purchase.taxAmount ?? 0),
-
-        Number(purchase.discount ?? 0),
-
-        Number(purchase.transportCharge ?? 0),
-
-        Number(purchase.grandTotal ?? 0),
-
-        Number(purchase.paidAmount ?? 0),
-
-        Number(purchase.dueAmount ?? 0),
-
-        String(purchase.paymentMethod ?? ""),
-
-        String(purchase.paymentStatus ?? ""),
-
-        String(purchase.notes ?? ""),
-
+        purchase.subtotal,
+        purchase.taxAmount,
+        purchase.discount,
+        purchase.transportCharge,
+        purchase.grandTotal,
+        purchase.paidAmount,
+        purchase.dueAmount,
+        purchase.paymentMethod,
+        purchase.paymentStatus,
+        purchase.notes ?? "",
         JSON.stringify(purchase.items ?? []),
       ];
     });
-
-    const worksheet = xlsxUtils.aoa_to_sheet([headers, ...rows]);
-
-    const workbook = xlsxUtils.book_new();
-
-    xlsxUtils.book_append_sheet(workbook, worksheet, "Purchases");
-
-    return XLSX.write(workbook, {
-      type: "buffer",
-      bookType: "xlsx",
-    }) as Buffer;
+    return writeFinancialWorkbook([headers, ...rows], "Purchases");
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* IMPORT PURCHASES                                                         */
-  /* ------------------------------------------------------------------------ */
-
   async importPurchases(
     businessId: string,
     file: Express.Multer.File,
+    userId?: string,
   ): Promise<ImportResult> {
-    this.validateBusinessId(businessId);
-
-    const rows = this.readExcelRows(file);
-
+    const workspace = await this.workspace(businessId, userId);
+    await PurchaseService.assertExcelAllowed(workspace, "import");
+    if (
+      !file?.buffer ||
+      file.buffer.length === 0 ||
+      file.buffer.length > 10 * 1024 * 1024
+    )
+      throw new Error("A nonempty Excel file up to 10 MB is required.");
+    const rows = await readFinancialWorkbook(file.buffer);
     const result: ImportResult = {
       entity: "PURCHASE",
       total: rows.length,
@@ -145,365 +170,106 @@ class PurchaseImportExportService {
       failed: 0,
       errors: [],
     };
-
-    for (let index = 0; index < rows.length; index += 1) {
-      const row = rows[index];
-
-      const excelRow = index + 2;
-
+    for (const [index, row] of rows.entries()) {
       try {
-        const purchaseNo = this.getString(row.purchaseNo);
-
-        const invoiceNo = this.getString(row.invoiceNo);
-
-        /* -------------------------------------------------------------- */
-        /* REQUIRED                                                        */
-        /* -------------------------------------------------------------- */
-
-        if (!purchaseNo) {
-          this.addError(result, excelRow, "purchaseNo is required.");
-
-          continue;
-        }
-
-        if (!invoiceNo) {
-          this.addError(result, excelRow, "invoiceNo is required.");
-
-          continue;
-        }
-
-        /* -------------------------------------------------------------- */
-        /* DUPLICATE PURCHASE                                              */
-        /* -------------------------------------------------------------- */
-
+        // A row must explicitly belong to the currently authorized business.
+        // Never remap an exported financial snapshot to a different tenant.
+        if (identifier(row.businessId, "business ID") !== workspace.businessId)
+          throw new Error("Spreadsheet row belongs to another business.");
+        const purchaseNo = text(row.purchaseNo).toUpperCase(),
+          invoiceNo = text(row.invoiceNo).toUpperCase();
+        if (!purchaseNo || !invoiceNo)
+          throw new Error("Purchase and invoice numbers required.");
         const existingPurchase =
           await PurchaseRepository.findByPurchaseNoForBusiness(
             purchaseNo,
             businessId,
           );
-
-        if (existingPurchase) {
-          result.skipped += 1;
-          continue;
-        }
-
-        /* -------------------------------------------------------------- */
-        /* DUPLICATE INVOICE                                               */
-        /* -------------------------------------------------------------- */
-
         const existingInvoice =
           await PurchaseRepository.findByInvoiceNoForBusiness(
             invoiceNo,
             businessId,
           );
-
-        if (existingInvoice) {
-          result.skipped += 1;
-          continue;
+        if (existingPurchase || existingInvoice) {
+          if (
+            existingPurchase &&
+            existingInvoice &&
+            String(existingPurchase._id) === String(existingInvoice._id)
+          ) {
+            result.skipped++;
+            continue;
+          }
+          throw new Error("Purchase/invoice number conflict.");
         }
-
-        /* -------------------------------------------------------------- */
-        /* SUPPLIER                                                         */
-        /* -------------------------------------------------------------- */
-
-        const supplierId = parseObjectId(row.supplierId);
-
-        if (!supplierId) {
-          this.addError(result, excelRow, "Valid supplierId is required.");
-
-          continue;
-        }
-
-        /* -------------------------------------------------------------- */
-        /* ITEMS                                                            */
-        /* -------------------------------------------------------------- */
-
-        const items = parseItems(row.items);
-
-        if (!items.length) {
-          this.addError(
-            result,
-            excelRow,
-            "Purchase must contain at least one item.",
+        // Read-only purchase exports do not contain this marker. Even when a
+        // historical record is absent, an export must not reapply stock/payment
+        // effects. Only explicitly prepared operational rows may create records.
+        if (text(row.importMode) !== "NEW_PURCHASE")
+          throw new Error(
+            "New purchase requires explicit NEW_PURCHASE import mode.",
           );
-
-          continue;
-        }
-
-        /* -------------------------------------------------------------- */
-        /* PAYMENT                                                          */
-        /* -------------------------------------------------------------- */
-
-        const paymentMethod = parsePaymentMethod(row.paymentMethod);
-
-        const paymentStatus = parsePaymentStatus(row.paymentStatus);
-
-        /* -------------------------------------------------------------- */
-        /* PURCHASE                                                         */
-        /* -------------------------------------------------------------- */
-
-        const purchaseData: Partial<IPurchase> = {
-          businessId: new Types.ObjectId(businessId),
-
+        const paymentMethod = text(
+          row.paymentMethod,
+        ).toUpperCase() as PurchasePaymentMethod;
+        const paymentStatus = text(
+          row.paymentStatus,
+        ).toUpperCase() as PurchaseStatus;
+        if (
+          !PURCHASE_PAYMENT_METHODS.includes(paymentMethod) ||
+          !PURCHASE_PAYMENT_STATUS.includes(paymentStatus)
+        )
+          throw new Error("Invalid payment method or status.");
+        const snapshot = {
           purchaseNo,
-
           invoiceNo,
-
-          purchaseDate: parseDate(row.purchaseDate),
-
-          dueDate: parseOptionalDate(row.dueDate),
-
-          supplier: supplierId,
-
-          items,
-
-          subtotal: toNumber(row.subtotal),
-
-          taxAmount: toNumber(row.taxAmount),
-
-          discount: toNumber(row.discount),
-
-          transportCharge: toNumber(row.transportCharge),
-
-          grandTotal: toNumber(row.grandTotal),
-
-          paidAmount: toNumber(row.paidAmount),
-
-          dueAmount: toNumber(row.dueAmount),
-
-          paymentMethod,
-
+          subtotal: number(row.subtotal, "subtotal"),
+          taxAmount: number(row.taxAmount, "taxAmount"),
+          discount: number(row.discount, "discount"),
+          transportCharge: number(row.transportCharge, "transportCharge"),
+          grandTotal: number(row.grandTotal, "grandTotal"),
+          paidAmount: number(row.paidAmount, "paidAmount"),
+          dueAmount: number(row.dueAmount, "dueAmount"),
           paymentStatus,
-
-          notes: this.getString(row.notes),
-
-          isActive: true,
         };
-
-        await PurchaseRepository.create(purchaseData);
-
-        result.imported += 1;
-      } catch (error) {
-        this.addError(
-          result,
-          excelRow,
-          error instanceof Error
-            ? error.message
-            : "Unknown purchase import error.",
+        // Operational import of a genuine new purchase only. Never insert a
+        // historical snapshot directly or trust externally supplied totals.
+        await PurchaseService.createImported(
+          {
+            supplier: identifier(row.supplierId, "supplier ID"),
+            items: itemsFrom(row.items),
+            purchaseDate: date(row.purchaseDate, "purchase date"),
+            ...(row.dueDate ? { dueDate: date(row.dueDate, "due date") } : {}),
+            transportCharge: snapshot.transportCharge,
+            paidAmount: snapshot.paidAmount,
+            paymentMethod,
+            notes: text(row.notes),
+          },
+          workspace,
+          snapshot,
         );
+        result.imported++;
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          (/^(Mongo|Mongoose)/.test(error.name) ||
+            ("errorLabels" in error &&
+              Array.isArray(error.errorLabels) &&
+              error.errorLabels.length > 0))
+        ) {
+          throw new ApiError(
+            503,
+            `Purchase import interrupted after ${result.imported} confirmed insert(s). Verify documents before retrying.`,
+          );
+        }
+        result.failed++;
+        result.errors.push({
+          row: index + 2,
+          message:
+            error instanceof Error ? error.message : "Purchase import failed.",
+        });
       }
     }
-
     return result;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* VALIDATION                                                               */
-  /* ------------------------------------------------------------------------ */
-
-  private validateBusinessId(businessId: string): void {
-    if (!businessId) {
-      throw new Error("Business ID is required.");
-    }
-
-    if (!Types.ObjectId.isValid(businessId)) {
-      throw new Error("Invalid business ID.");
-    }
-  }
-
-  /* ------------------------------------------------------------------------ */
-  /* EXCEL READER                                                             */
-  /* ------------------------------------------------------------------------ */
-
-  private readExcelRows(file: Express.Multer.File): Record<string, unknown>[] {
-    if (!file?.buffer) {
-      throw new Error("Excel file is required.");
-    }
-
-    const workbook = XLSX.read(file.buffer, {
-      type: "buffer",
-    });
-
-    const sheetName = workbook.SheetNames[0];
-
-    if (!sheetName) {
-      throw new Error("Excel file does not contain a worksheet.");
-    }
-
-    const worksheet = workbook.Sheets[sheetName];
-
-    if (!worksheet) {
-      throw new Error("Unable to read worksheet.");
-    }
-
-    return xlsxUtils.sheet_to_json(worksheet) as Record<string, unknown>[];
-  }
-
-  /* ------------------------------------------------------------------------ */
-  /* STRING                                                                    */
-  /* ------------------------------------------------------------------------ */
-
-  private getString(value: unknown): string {
-    return String(value ?? "").trim();
-  }
-
-  /* ------------------------------------------------------------------------ */
-  /* ERROR                                                                     */
-  /* ------------------------------------------------------------------------ */
-
-  private addError(result: ImportResult, row: number, message: string): void {
-    result.failed += 1;
-
-    result.errors.push({
-      row,
-      message,
-    });
-  }
 }
-
-/* -------------------------------------------------------------------------- */
-/* HELPERS                                                                    */
-/* -------------------------------------------------------------------------- */
-
-function toNumber(value: unknown): number {
-  if (value === undefined || value === null || value === "") {
-    return 0;
-  }
-
-  const number = Number(value);
-
-  if (!Number.isFinite(number)) {
-    throw new Error(`Invalid number: ${String(value)}`);
-  }
-
-  return number;
-}
-
-/* -------------------------------------------------------------------------- */
-/* DATE                                                                       */
-/* -------------------------------------------------------------------------- */
-
-function parseDate(value: unknown): Date {
-  if (value instanceof Date) {
-    if (!Number.isNaN(value.getTime())) {
-      return value;
-    }
-  }
-
-  const date = new Date(String(value ?? ""));
-
-  if (Number.isNaN(date.getTime())) {
-    throw new Error("Invalid purchase date.");
-  }
-
-  return date;
-}
-
-function parseOptionalDate(value: unknown): Date | undefined {
-  if (value === undefined || value === null || value === "") {
-    return undefined;
-  }
-
-  return parseDate(value);
-}
-
-function formatDate(value: unknown): string {
-  if (value === undefined || value === null || value === "") {
-    return "";
-  }
-
-  const date = value instanceof Date ? value : new Date(String(value));
-
-  if (Number.isNaN(date.getTime())) {
-    return String(value);
-  }
-
-  return date.toISOString();
-}
-
-/* -------------------------------------------------------------------------- */
-/* OBJECT ID                                                                  */
-/* -------------------------------------------------------------------------- */
-
-function parseObjectId(value: unknown): Types.ObjectId | undefined {
-  if (value === undefined || value === null || value === "") {
-    return undefined;
-  }
-
-  const id = String(value).trim();
-
-  if (!Types.ObjectId.isValid(id)) {
-    return undefined;
-  }
-
-  return new Types.ObjectId(id);
-}
-
-/* -------------------------------------------------------------------------- */
-/* PAYMENT METHOD                                                             */
-/* -------------------------------------------------------------------------- */
-
-function parsePaymentMethod(value: unknown): PurchasePaymentMethod {
-  const method = String(value ?? "")
-    .trim()
-    .toUpperCase();
-
-  const allowed: PurchasePaymentMethod[] = [
-    "CASH",
-    "BANK",
-    "UPI",
-    "CARD",
-    "CHEQUE",
-    "CREDIT",
-  ];
-
-  if (!allowed.includes(method as PurchasePaymentMethod)) {
-    throw new Error(`Invalid payment method: ${method}`);
-  }
-
-  return method as PurchasePaymentMethod;
-}
-
-/* -------------------------------------------------------------------------- */
-/* PAYMENT STATUS                                                             */
-/* -------------------------------------------------------------------------- */
-
-function parsePaymentStatus(value: unknown): PurchaseStatus {
-  const status = String(value ?? "")
-    .trim()
-    .toUpperCase();
-
-  const allowed: PurchaseStatus[] = ["PAID", "PARTIAL", "DUE"];
-
-  if (!allowed.includes(status as PurchaseStatus)) {
-    throw new Error(`Invalid payment status: ${status}`);
-  }
-
-  return status as PurchaseStatus;
-}
-
-/* -------------------------------------------------------------------------- */
-/* ITEMS                                                                      */
-/* -------------------------------------------------------------------------- */
-
-function parseItems(value: unknown): IPurchaseItem[] {
-  if (value === undefined || value === null || value === "") {
-    return [];
-  }
-
-  let parsed: unknown;
-
-  try {
-    parsed = typeof value === "string" ? JSON.parse(value) : value;
-  } catch {
-    throw new Error("Invalid items JSON.");
-  }
-
-  if (!Array.isArray(parsed)) {
-    throw new Error("Items must be an array.");
-  }
-
-  return parsed as IPurchaseItem[];
-}
-
 export default new PurchaseImportExportService();

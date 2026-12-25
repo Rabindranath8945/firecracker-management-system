@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
 
+import { customerWorkspaceFor } from "../utils/customer-workspace.js";
+
 import CustomerPaymentService from "../services/customer-payment.service.js";
 
 class CustomerPaymentController {
@@ -8,33 +10,25 @@ class CustomerPaymentController {
   /* ------------------------------------------------------------------------ */
 
   create = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    const workspace = customerWorkspaceFor(req, res);
+    if (!workspace) return;
 
     const result = await CustomerPaymentService.create(
       {
         customerId: String(req.params.customerId),
 
-        amount: Number(req.body.amount),
+        amount: req.body.amount,
 
         paymentMethod: req.body.paymentMethod,
 
-        referenceSale: req.body.referenceSale
-          ? String(req.body.referenceSale)
-          : undefined,
+        referenceSale: req.body.referenceSale ?? undefined,
 
-        referenceInvoice: req.body.referenceInvoice
-          ? String(req.body.referenceInvoice)
-          : undefined,
+        referenceInvoice: req.body.referenceInvoice ?? undefined,
 
-        notes: req.body.notes ? String(req.body.notes) : undefined,
+        notes: req.body.notes ?? undefined,
       },
 
-      req.user.userId,
+      workspace,
     );
 
     return res.status(201).json({
@@ -49,8 +43,11 @@ class CustomerPaymentController {
   /* ------------------------------------------------------------------------ */
 
   getCustomerPayments = async (req: Request, res: Response) => {
+    const workspace = customerWorkspaceFor(req, res);
+    if (!workspace) return;
     const payments = await CustomerPaymentService.getCustomerPayments(
       String(req.params.customerId),
+      workspace,
     );
 
     return res.status(200).json({
@@ -65,8 +62,11 @@ class CustomerPaymentController {
   /* ------------------------------------------------------------------------ */
 
   getCustomerDue = async (req: Request, res: Response) => {
+    const workspace = customerWorkspaceFor(req, res);
+    if (!workspace) return;
     const due = await CustomerPaymentService.getCustomerDue(
       String(req.params.customerId),
+      workspace,
     );
 
     return res.status(200).json({

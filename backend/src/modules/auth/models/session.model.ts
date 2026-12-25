@@ -5,7 +5,8 @@ export interface ISession extends Document {
 
   deviceId: string;
 
-  refreshToken: string;
+  refreshToken?: string;
+  refreshTokenHash?: string;
 
   expiresAt: Date;
 
@@ -31,10 +32,8 @@ const SessionSchema = new Schema<ISession>(
       index: true,
     },
 
-    refreshToken: {
-      type: String,
-      required: true,
-    },
+    refreshToken: { type: String },
+    refreshTokenHash: { type: String },
 
     expiresAt: {
       type: Date,

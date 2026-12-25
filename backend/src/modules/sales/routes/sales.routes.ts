@@ -4,9 +4,11 @@ import SalesController from "../controllers/sales.controller.js";
 
 import { authenticate } from "../../../common/middleware/authenticate.js";
 
+import { requireBusinessWorkspace } from "../../business/middleware/business-workspace.middleware.js";
+
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireBusinessWorkspace("SALES"));
 
 /* -------------------------------------------------------------------------- */
 /*                                   Create                                   */

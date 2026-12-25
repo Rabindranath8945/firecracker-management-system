@@ -3,6 +3,10 @@ import { INotification } from "../interfaces/notification.interface.js";
 
 const NotificationSchema = new Schema<INotification>(
   {
+    businessId: { type: Schema.Types.ObjectId, ref: "Business" },
+    scope: { type: String, enum: ["ACCOUNT", "BUSINESS"] },
+    eventKey: { type: String },
+    dismissedAt: { type: Date },
     title: {
       type: String,
       required: true,

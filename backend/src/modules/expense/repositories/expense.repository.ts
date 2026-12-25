@@ -1,7 +1,10 @@
+import { Types } from "mongoose";
 import Expense from "../models/expense.model.js";
-import { IExpense } from "../interfaces/expense.interface.js";
+import type { IExpense } from "../interfaces/expense.interface.js";
+import { expenseScope } from "../utils/expense-workspace.js";
+import { normalizeExpenseNo } from "../utils/expense-values.js";
 
-interface ExpenseQueryOptions {
+export interface ExpenseQueryOptions {
   page?: number;
   limit?: number;
   search?: string;
@@ -12,32 +15,48 @@ interface ExpenseQueryOptions {
   order?: "asc" | "desc";
 }
 
+const SORT_FIELDS = new Set([
+  "expenseNo",
+  "title",
+  "category",
+  "amount",
+  "paymentMethod",
+  "expenseDate",
+  "createdAt",
+  "updatedAt",
+]);
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 class ExpenseRepository {
-  async create(data: Partial<IExpense>) {
-    return Expense.create(data);
+  async create(data: Partial<IExpense>, businessId: string) {
+    return Expense.create({ ...data, ...expenseScope(businessId) });
   }
-
-  async find() {
-    return Expense.find();
+  async find(businessId: string) {
+    return Expense.find(expenseScope(businessId));
   }
-
+  // Only for a separately authorized whole-business reset, never normal CRUD.
   async clearBusinessData(businessId: string) {
-    return Expense.deleteMany({
-      businessId,
-    });
+    return Expense.deleteMany(expenseScope(businessId));
   }
-
-  async findById(id: string) {
-    return Expense.findById(id);
+  async findById(id: string, businessId: string) {
+    const scope = expenseScope(businessId);
+    if (!Types.ObjectId.isValid(id)) return null;
+    return Expense.findOne({ ...scope, _id: id });
   }
-
-  async findByExpenseNo(expenseNo: string) {
+  async findByExpenseNo(expenseNo: string, businessId: string) {
     return Expense.findOne({
-      expenseNo,
+      ...expenseScope(businessId),
+      expenseNo: normalizeExpenseNo(expenseNo),
     });
   }
-
-  async findAll(options: ExpenseQueryOptions = {}) {
+  async findCodes(businessId: string) {
+    return Expense.find({
+      ...expenseScope(businessId),
+      expenseNo: { $exists: true, $ne: "" },
+    }).select("expenseNo");
+  }
+  async findAll(options: ExpenseQueryOptions, businessId: string) {
     const {
       page = 1,
       limit = 20,
@@ -48,88 +67,95 @@ class ExpenseRepository {
       sort = "expenseDate",
       order = "desc",
     } = options;
-
+    const safePage =
+      Number.isSafeInteger(page) && page > 0 ? Math.min(page, 1000000) : 1;
+    const safeLimit =
+      Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 100) : 20;
+    const safeSort = SORT_FIELDS.has(sort) ? sort : "expenseDate";
     const query: Record<string, unknown> = {
+      ...expenseScope(businessId),
       isActive,
     };
-
-    if (search) {
-      query.$or = [
-        {
-          expenseNo: new RegExp(search, "i"),
-        },
-        {
-          title: new RegExp(search, "i"),
-        },
-      ];
+    if (search?.trim()) {
+      const re = new RegExp(escapeRegex(search.trim().slice(0, 120)), "i");
+      query.$or = [{ expenseNo: re }, { title: re }];
     }
-
-    if (category) {
-      query.category = category;
-    }
-
-    if (paymentMethod) {
-      query.paymentMethod = paymentMethod;
-    }
-
-    const skip = (page - 1) * limit;
-
+    if (category) query.category = category;
+    if (paymentMethod) query.paymentMethod = paymentMethod;
     const [items, total] = await Promise.all([
       Expense.find(query)
-        .sort({
-          [sort]: order === "asc" ? 1 : -1,
-        })
-        .skip(skip)
-        .limit(limit),
-
+        .sort({ [safeSort]: order === "asc" ? 1 : -1, _id: 1 })
+        .skip((safePage - 1) * safeLimit)
+        .limit(safeLimit)
+        .lean()
+        .exec(),
       Expense.countDocuments(query),
     ]);
-
+    const totalPages = Math.ceil(total / safeLimit);
     return {
       items,
       pagination: {
-        page,
-        limit,
+        page: safePage,
+        limit: safeLimit,
         total,
-        totalPages: Math.ceil(total / limit),
-        hasNextPage: page < Math.ceil(total / limit),
-        hasPreviousPage: page > 1,
+        totalPages,
+        hasNextPage: safePage < totalPages,
+        hasPreviousPage: safePage > 1,
       },
     };
   }
-
-  async update(id: string, data: Partial<IExpense>) {
-    return Expense.findByIdAndUpdate(id, data, {
-      returnDocument: "after",
-      runValidators: true,
-    });
+  async update(id: string, data: Partial<IExpense>, businessId: string) {
+    const scope = expenseScope(businessId);
+    if (!Types.ObjectId.isValid(id)) return null;
+    const allowed = [
+      "expenseNo",
+      "title",
+      "category",
+      "amount",
+      "paymentMethod",
+      "expenseDate",
+      "notes",
+      "isActive",
+      "updatedBy",
+    ] as const;
+    const changes = Object.fromEntries(
+      allowed
+        .filter((key) => data[key] !== undefined)
+        .map((key) => [key, data[key]]),
+    );
+    return Expense.findOneAndUpdate(
+      { ...scope, _id: id },
+      { $set: changes },
+      { returnDocument: "after", runValidators: true },
+    );
   }
-
-  async delete(id: string) {
-    return Expense.findByIdAndDelete(id);
+  async delete(id: string, businessId: string, userId: string) {
+    if (!Types.ObjectId.isValid(userId)) throw new Error("Invalid user.");
+    // Preserve expense history and the original number for audit.
+    return this.update(
+      id,
+      { isActive: false, updatedBy: new Types.ObjectId(userId) },
+      businessId,
+    );
   }
-
-  async findAllForExport() {
+  async findAllForExport(businessId: string) {
+    return Expense.find({ ...expenseScope(businessId), isActive: true })
+      .sort({ expenseDate: -1, _id: 1 })
+      .lean()
+      .exec();
+  }
+  async bulkCreate(expenses: Partial<IExpense>[], businessId: string) {
+    const scope = expenseScope(businessId);
+    return Expense.insertMany(
+      expenses.map((row) => ({ ...row, ...scope })),
+      { ordered: true },
+    );
+  }
+  async findByExpenseNos(expenseNos: string[], businessId: string) {
     return Expense.find({
-      isActive: true,
-    }).sort({
-      expenseDate: -1,
-    });
-  }
-
-  async bulkCreate(expenses: Partial<IExpense>[]) {
-    return Expense.insertMany(expenses, {
-      ordered: false,
-    });
-  }
-
-  async findByExpenseNos(expenseNos: string[]) {
-    return Expense.find({
-      expenseNo: {
-        $in: expenseNos,
-      },
+      ...expenseScope(businessId),
+      expenseNo: { $in: expenseNos.map(normalizeExpenseNo) },
     }).select("expenseNo");
   }
 }
-
 export default new ExpenseRepository();

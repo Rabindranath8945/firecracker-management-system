@@ -1,6 +1,8 @@
 import { Document, Types } from "mongoose";
 
 export interface ICustomer extends Document {
+  businessId: Types.ObjectId;
+
   customerCode: string;
 
   name: string;

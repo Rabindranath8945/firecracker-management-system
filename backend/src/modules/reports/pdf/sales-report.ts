@@ -14,6 +14,8 @@ interface SalesReportRow {
   date: string;
   paymentMethod: string;
   total: number;
+  paidAmount: number;
+  dueAmount: number;
 }
 
 interface SalesReportOptions {
@@ -45,17 +47,8 @@ export async function generateSalesReport({
     0,
   );
 
-  const cashSales = rows
-    .filter((item) => item.paymentMethod.trim().toUpperCase() === "CASH")
-    .reduce((sum, item) => sum + Number(item.total ?? 0), 0);
-
-  const upiSales = rows
-    .filter((item) => item.paymentMethod.trim().toUpperCase() === "UPI")
-    .reduce((sum, item) => sum + Number(item.total ?? 0), 0);
-
-  const creditSales = rows
-    .filter((item) => item.paymentMethod.trim().toUpperCase() === "CREDIT")
-    .reduce((sum, item) => sum + Number(item.total ?? 0), 0);
+  const paid = rows.reduce((sum, row) => sum + row.paidAmount, 0);
+  const due = rows.reduce((sum, row) => sum + row.dueAmount, 0);
 
   /* ------------------------------------------------------------------------ */
   /* PDF OPTIONS                                                              */
@@ -125,24 +118,19 @@ export async function generateSalesReport({
 
     summary: [
       {
-        label: "Total Sales",
+        label: "Billed Sales",
         value: `Rs. ${totalSales.toFixed(2)}`,
         highlight: true,
       },
 
       {
-        label: "Cash Sales",
-        value: `Rs. ${cashSales.toFixed(2)}`,
+        label: "Recorded Paid Amount",
+        value: `Rs. ${paid.toFixed(2)}`,
       },
 
       {
-        label: "UPI Sales",
-        value: `Rs. ${upiSales.toFixed(2)}`,
-      },
-
-      {
-        label: "Credit Sales",
-        value: `Rs. ${creditSales.toFixed(2)}`,
+        label: "Recorded Invoice Due",
+        value: `Rs. ${due.toFixed(2)}`,
       },
     ],
   };

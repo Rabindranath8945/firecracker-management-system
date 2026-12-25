@@ -14,7 +14,10 @@ import Category from "../../category/models/category.model.js";
 
 import SubCategory from "../../sub-category/models/sub-category.model.js";
 
-import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+import {
+  resolveBusinessWorkspace,
+  type BusinessWorkspace,
+} from "../../business/utils/resolve-business-workspace.js";
 
 import type {
   BusinessProductQueryOptions,
@@ -99,6 +102,28 @@ class ProductService {
       !/^[a-fA-F0-9]{24}$/.test(workspace.ownerId ?? "")
     ) {
       throw new ProductServiceError(403, "Invalid business workspace.");
+    }
+  }
+
+  // Recheck the active workspace at the service boundary, not just the HTTP route.
+  private async assertImportExportAccess(
+    workspace: BusinessWorkspace,
+  ): Promise<void> {
+    this.validateWorkspace(workspace);
+    const verified = await resolveBusinessWorkspace(
+      workspace.userId,
+      "PRODUCTS",
+    );
+    if (
+      !verified ||
+      verified.businessId !== workspace.businessId ||
+      verified.ownerId !== workspace.ownerId ||
+      verified.userId !== workspace.userId
+    ) {
+      throw new ProductServiceError(
+        403,
+        "Product import/export business access denied.",
+      );
     }
   }
 
@@ -197,8 +222,7 @@ class ProductService {
     }
 
     const settings = await SettingsRepository.findProductSettingsByBusinessId(
-      business.businessId,
-
+      workspace.businessId,
       workspace.ownerId,
     );
 
@@ -231,9 +255,9 @@ class ProductService {
 
       defaultGST,
 
-      allowImport: settings.dataManagement?.allowImport !== false,
+      allowImport: settings.dataManagement?.allowImport === true,
 
-      allowExport: settings.dataManagement?.allowExport !== false,
+      allowExport: settings.dataManagement?.allowExport === true,
     };
   }
 
@@ -311,14 +335,11 @@ class ProductService {
   /* PRODUCT NUMBERING                                                        */
   /* ======================================================================== */
 
-  private async generateProductCode(prefix: string): Promise<string> {
-    /*
-     * Global code lookup is temporarily required
-     * because productCode still has a global
-     * unique database index.
-     */
-
-    const products = await ProductRepository.findCodes();
+  private async generateProductCode(
+    prefix: string,
+    businessId: string,
+  ): Promise<string> {
+    const products = await ProductRepository.findCodesInBusiness(businessId);
 
     const codes = products
       .map((product) => product.productCode)
@@ -368,6 +389,8 @@ class ProductService {
   }
 
   private async validateDuplicateBarcode(
+    workspace: BusinessWorkspace,
+
     barcode?: string,
 
     excludeId?: string,
@@ -376,12 +399,10 @@ class ProductService {
       return;
     }
 
-    /*
-     * Global barcode uniqueness is still
-     * enforced by the legacy database index.
-     */
-
-    const existing = await ProductRepository.findByBarcode(barcode);
+    const existing = await ProductRepository.findByBarcodeInBusiness(
+      barcode,
+      workspace.businessId,
+    );
 
     if (existing && String(existing._id) !== excludeId) {
       throw new ProductServiceError(409, "Barcode is already in use.");
@@ -431,7 +452,7 @@ class ProductService {
       data.subCategory,
     );
 
-    await this.validateDuplicateBarcode(barcode);
+    await this.validateDuplicateBarcode(workspace, barcode);
 
     const settings = await this.getBusinessSettings(workspace);
 
@@ -439,7 +460,10 @@ class ProductService {
 
     this.validateNumber(tax, "GST", 100);
 
-    const productCode = await this.generateProductCode(settings.prefix);
+    const productCode = await this.generateProductCode(
+      settings.prefix,
+      workspace.businessId,
+    );
 
     const product: CreateProductData = {
       productCode,
@@ -595,7 +619,7 @@ class ProductService {
   async getNextCode(workspace: BusinessWorkspace) {
     const settings = await this.getBusinessSettings(workspace);
 
-    return this.generateProductCode(settings.prefix);
+    return this.generateProductCode(settings.prefix, workspace.businessId);
   }
 
   /* ======================================================================== */
@@ -681,6 +705,7 @@ class ProductService {
 
     if (data.barcode !== undefined) {
       await this.validateDuplicateBarcode(
+        workspace,
         this.normalizeBarcode(data.barcode),
 
         id,
@@ -862,6 +887,7 @@ class ProductService {
 
     workspace: BusinessWorkspace,
   ) {
+    await this.assertImportExportAccess(workspace);
     const settings = await this.getBusinessSettings(workspace);
 
     if (!settings.allowExport) {
@@ -891,7 +917,7 @@ class ProductService {
 
     workspace: BusinessWorkspace,
   ) {
-    this.validateWorkspace(workspace);
+    await this.assertImportExportAccess(workspace);
 
     if (!Array.isArray(rows)) {
       throw new ProductServiceError(400, "Invalid Product import data.");
@@ -976,7 +1002,7 @@ class ProductService {
     }
 
     /* ---------------------------------------------------------------------- */
-    /* GLOBAL UNIQUE INDEX COMPATIBILITY                                      */
+    /* BUSINESS-SCOPED DUPLICATE LOOKUP                                      */
     /* ---------------------------------------------------------------------- */
 
     const requestedCodes = [
@@ -1002,9 +1028,15 @@ class ProductService {
     ];
 
     const [existingCodeProducts, existingBarcodeProducts] = await Promise.all([
-      ProductRepository.findByCodes(requestedCodes),
+      ProductRepository.findByCodesInBusiness(
+        requestedCodes,
+        workspace.businessId,
+      ),
 
-      ProductRepository.findByBarcodes(requestedBarcodes),
+      ProductRepository.findByBarcodesInBusiness(
+        requestedBarcodes,
+        workspace.businessId,
+      ),
     ]);
 
     const existingCodes = new Set(

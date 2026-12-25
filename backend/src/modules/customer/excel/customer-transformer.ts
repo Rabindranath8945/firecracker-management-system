@@ -1,36 +1,43 @@
-import { CustomerExcelRow } from "../../../common/excel/types/customer-excel-row.types.js";
+import type { CustomerExcelRow } from "../../../common/excel/types/customer-excel-row.types.js";
+import { parseOptionalExcelMoney } from "../../../common/excel/utils/excel-money.js";
+
+const optionalText = (value: unknown) =>
+  value == null || String(value).trim() === ""
+    ? undefined
+    : String(value).trim();
 
 export function transformCustomerRows(
   rows: Record<string, unknown>[],
 ): CustomerExcelRow[] {
-  return rows.map((row) => ({
-    customerCode: String(row.customerCode ?? "").trim(),
+  return rows.map((row) => {
+    const status = String(row.status ?? row.isActive ?? "active")
+      .trim()
+      .toLowerCase();
 
-    name: String(row.name ?? "").trim(),
+    if (!["active", "inactive", "true", "false", ""].includes(status)) {
+      throw new Error("Customer Status must be Active or Inactive.");
+    }
 
-    mobile: String(row.mobile ?? "").trim(),
+    return {
+      customerCode: String(row.customerCode ?? "")
+        .trim()
+        .toUpperCase(),
 
-    alternateMobile: row.alternateMobile
-      ? String(row.alternateMobile).trim()
-      : undefined,
+      name: String(row.name ?? "").trim(),
+      mobile: String(row.mobile ?? "").trim(),
+      alternateMobile: optionalText(row.alternateMobile),
+      email: optionalText(row.email),
+      gstNo: optionalText(row.gstNo),
+      address: optionalText(row.address),
+      city: optionalText(row.city),
+      state: optionalText(row.state),
+      pinCode: optionalText(row.pinCode),
 
-    email: row.email ? String(row.email).trim() : undefined,
+      openingBalance: parseOptionalExcelMoney(row.openingBalance),
+      creditLimit: parseOptionalExcelMoney(row.creditLimit),
 
-    gstNo: row.gstNo ? String(row.gstNo).trim() : undefined,
-
-    address: row.address ? String(row.address).trim() : undefined,
-
-    city: row.city ? String(row.city).trim() : undefined,
-
-    state: row.state ? String(row.state).trim() : undefined,
-
-    pinCode: row.pinCode ? String(row.pinCode).trim() : undefined,
-
-    openingBalance: Number(row.openingBalance ?? 0),
-
-    notes: row.notes ? String(row.notes).trim() : undefined,
-
-    isActive:
-      String(row.status ?? row.isActive ?? "Active").toLowerCase() === "active",
-  }));
+      notes: optionalText(row.notes),
+      isActive: ["active", "true", ""].includes(status),
+    };
+  });
 }

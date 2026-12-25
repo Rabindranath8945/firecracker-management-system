@@ -38,7 +38,8 @@ const businessSchema = new Schema(
 
     phone: {
       type: String,
-      required: true,
+      default: "",
+      trim: true,
     },
 
     email: String,

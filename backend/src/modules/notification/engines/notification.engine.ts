@@ -1,5 +1,4 @@
 import NotificationService from "../services/notification.service.js";
-import NotificationRepository from "../repositories/notification.repository.js";
 
 class NotificationEngine {
   /* -------------------------------------------------------------------------- */
@@ -8,33 +7,31 @@ class NotificationEngine {
 
   async lowStock(data: {
     userId: string;
+    businessId: string;
+    eventKey: string;
     productId: string;
     productName: string;
     currentStock: number;
     minimumStock: number;
   }) {
-    const existing = await NotificationRepository.findUnreadLowStock(
+    return NotificationService.create(
       data.userId,
-      data.productId,
-    );
+      {
+        title: "Low Stock Alert",
 
-    if (existing) {
-      return existing;
-    }
+        message: `${data.productName} is below minimum stock. Current: ${data.currentStock}, Minimum: ${data.minimumStock}.`,
 
-    return NotificationService.create(data.userId, {
-      title: "Low Stock Alert",
+        type: "LOW_STOCK",
 
-      message: `${data.productName} is below minimum stock. Current: ${data.currentStock}, Minimum: ${data.minimumStock}.`,
-
-      type: "LOW_STOCK",
-
-      data: {
-        productId: data.productId,
-        currentStock: data.currentStock,
-        minimumStock: data.minimumStock,
+        data: {
+          productId: data.productId,
+          currentStock: data.currentStock,
+          minimumStock: data.minimumStock,
+        },
       },
-    });
+      data.businessId,
+      data.eventKey,
+    );
   }
   /* -------------------------------------------------------------------------- */
   /*                             Purchase Created                               */
@@ -42,23 +39,29 @@ class NotificationEngine {
 
   async purchaseCreated(data: {
     userId: string;
+    businessId: string;
     purchaseId: string;
     purchaseNo: string;
     supplier: string;
     total: number;
   }) {
-    return NotificationService.create(data.userId, {
-      title: "Purchase Created",
+    return NotificationService.create(
+      data.userId,
+      {
+        title: "Purchase Created",
 
-      message: `Purchase ${data.purchaseNo} from ${data.supplier} created successfully.`,
+        message: `Purchase ${data.purchaseNo} from ${data.supplier} created successfully.`,
 
-      type: "PURCHASE",
+        type: "PURCHASE",
 
-      data: {
-        purchaseId: data.purchaseId,
-        total: data.total,
+        data: {
+          purchaseId: data.purchaseId,
+          total: data.total,
+        },
       },
-    });
+      data.businessId,
+      data.purchaseId,
+    );
   }
 
   /* -------------------------------------------------------------------------- */
@@ -67,24 +70,30 @@ class NotificationEngine {
 
   async saleCreated(data: {
     userId: string;
+    businessId: string;
     saleId: string;
     invoiceNo: string;
     customer: string;
     total: number;
   }) {
-    return NotificationService.create(data.userId, {
-      title: "Sale Created",
+    return NotificationService.create(
+      data.userId,
+      {
+        title: "Sale Created",
 
-      message: `Sale ${data.invoiceNo} completed successfully.`,
+        message: `Sale ${data.invoiceNo} completed successfully.`,
 
-      type: "SALES",
+        type: "SALES",
 
-      data: {
-        saleId: data.saleId,
-        customer: data.customer,
-        total: data.total,
+        data: {
+          saleId: data.saleId,
+          customer: data.customer,
+          total: data.total,
+        },
       },
-    });
+      data.businessId,
+      data.saleId,
+    );
   }
 
   /* -------------------------------------------------------------------------- */
@@ -93,20 +102,26 @@ class NotificationEngine {
 
   async backupCompleted(data: {
     userId: string;
+    businessId: string;
     backupId: string;
     fileName: string;
   }) {
-    return NotificationService.create(data.userId, {
-      title: "Backup Completed",
+    return NotificationService.create(
+      data.userId,
+      {
+        title: "Backup Completed",
 
-      message: `${data.fileName} backup created successfully.`,
+        message: `${data.fileName} backup created successfully.`,
 
-      type: "BACKUP",
+        type: "BACKUP",
 
-      data: {
-        backupId: data.backupId,
+        data: {
+          backupId: data.backupId,
+        },
       },
-    });
+      data.businessId,
+      data.backupId,
+    );
   }
 
   /* -------------------------------------------------------------------------- */

@@ -5,6 +5,8 @@ export type CustomerPaymentMethod = "CASH" | "UPI";
 export type CustomerPaymentType = "DUE_COLLECTION";
 
 export interface ICustomerPayment {
+  businessId: Types.ObjectId;
+
   customer: Types.ObjectId;
 
   amount: number;

@@ -12,7 +12,11 @@ class AppSetupRepository {
   }
 
   async start(data: Partial<IAppSetup>) {
-    return AppSetup.create(data);
+    return AppSetup.findOneAndUpdate(
+      { user: data.user },
+      { $setOnInsert: { ...data, businessId: "PENDING-" + String(data.user) } },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+    );
   }
 
   /* -------------------------------------------------------------------------- */

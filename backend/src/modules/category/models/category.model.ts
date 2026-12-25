@@ -22,7 +22,6 @@ const CategorySchema = new Schema<ICategory>(
     categoryCode: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       uppercase: true,
     },
@@ -94,14 +93,7 @@ CategorySchema.virtual("productCount", {
 /* EXISTING INDEXES                                                           */
 /* -------------------------------------------------------------------------- */
 
-CategorySchema.index(
-  {
-    name: 1,
-  },
-  {
-    unique: true,
-  },
-);
+// Legacy global name uniqueness is retired. Business-scoped index below.
 
 CategorySchema.index({
   isActive: 1,

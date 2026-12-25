@@ -1,5 +1,6 @@
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
 
+import { expenseWorkspaceFor } from "../utils/expense-workspace.js";
 import ExpenseService from "../services/expense.service.js";
 import { excelService } from "../../../common/excel/index.js";
 
@@ -9,14 +10,10 @@ import { validateExpenseRows } from "../excel/expense-validator.js";
 
 class ExpenseController {
   create = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    const workspace = expenseWorkspaceFor(req, res);
+    if (!workspace) return;
 
-    const expense = await ExpenseService.create(req.body, req.user.userId);
+    const expense = await ExpenseService.create(req.body, workspace);
 
     return res.status(201).json({
       success: true,
@@ -26,28 +23,40 @@ class ExpenseController {
   };
 
   getAll = async (req: Request, res: Response) => {
-    const expenses = await ExpenseService.getAll({
-      page: Number(req.query.page) || 1,
-      limit: Number(req.query.limit) || 20,
+    const workspace = expenseWorkspaceFor(req, res);
+    if (!workspace) return;
+    const expenses = await ExpenseService.getAll(
+      {
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 20,
 
-      search: req.query.search ? String(req.query.search) : undefined,
+        search:
+          typeof req.query.search === "string" ? req.query.search : undefined,
 
-      category: req.query.category ? String(req.query.category) : undefined,
+        category:
+          typeof req.query.category === "string"
+            ? req.query.category
+            : undefined,
 
-      paymentMethod: req.query.paymentMethod
-        ? String(req.query.paymentMethod)
-        : undefined,
+        paymentMethod:
+          typeof req.query.paymentMethod === "string"
+            ? req.query.paymentMethod
+            : undefined,
 
-      sort: req.query.sort ? String(req.query.sort) : undefined,
+        sort: typeof req.query.sort === "string" ? req.query.sort : undefined,
 
-      order:
-        req.query.order === "asc" || req.query.order === "desc"
-          ? req.query.order
-          : undefined,
+        order:
+          req.query.order === "asc" || req.query.order === "desc"
+            ? req.query.order
+            : undefined,
 
-      isActive:
-        req.query.isActive !== undefined ? req.query.isActive === "true" : true,
-    });
+        isActive:
+          req.query.isActive !== undefined
+            ? req.query.isActive === "true"
+            : true,
+      },
+      workspace,
+    );
 
     return res.status(200).json({
       success: true,
@@ -57,7 +66,12 @@ class ExpenseController {
   };
 
   getById = async (req: Request, res: Response) => {
-    const expense = await ExpenseService.getById(String(req.params.id));
+    const workspace = expenseWorkspaceFor(req, res);
+    if (!workspace) return;
+    const expense = await ExpenseService.getById(
+      String(req.params.id),
+      workspace,
+    );
 
     return res.status(200).json({
       success: true,
@@ -67,17 +81,13 @@ class ExpenseController {
   };
 
   update = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    const workspace = expenseWorkspaceFor(req, res);
+    if (!workspace) return;
 
     const expense = await ExpenseService.update(
       String(req.params.id),
       req.body,
-      req.user.userId,
+      workspace,
     );
 
     return res.status(200).json({
@@ -88,14 +98,10 @@ class ExpenseController {
   };
 
   delete = async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    const workspace = expenseWorkspaceFor(req, res);
+    if (!workspace) return;
 
-    await ExpenseService.delete(String(req.params.id), req.user.userId);
+    await ExpenseService.delete(String(req.params.id), workspace);
 
     return res.status(200).json({
       success: true,
@@ -103,8 +109,10 @@ class ExpenseController {
     });
   };
 
-  exportExcel = async (_req: Request, res: Response) => {
-    const expenses = await ExpenseService.exportExcel();
+  exportExcel = async (req: Request, res: Response) => {
+    const workspace = expenseWorkspaceFor(req, res);
+    if (!workspace) return;
+    const expenses = await ExpenseService.exportExcel(workspace);
 
     const buffer = await excelService.export({
       fileName: "Expenses",
@@ -123,11 +131,15 @@ class ExpenseController {
         },
         { header: "Expense Date", key: "expenseDate", width: 18, type: "date" },
         { header: "Notes", key: "notes", width: 35, type: "string" },
+        { header: "Status", key: "status", width: 14, type: "string" },
         { header: "Created At", key: "createdAt", width: 20, type: "date" },
         { header: "Updated At", key: "updatedAt", width: 20, type: "date" },
       ],
 
-      data: expenses,
+      data: expenses.map((expense) => ({
+        ...expense,
+        status: expense.isActive ? "Active" : "Inactive",
+      })),
     });
 
     res.setHeader(
@@ -140,10 +152,13 @@ class ExpenseController {
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
 
+    res.setHeader("Cache-Control", "no-store");
     return res.end(buffer);
   };
 
   importExcel = async (req: Request, res: Response) => {
+    const workspace = expenseWorkspaceFor(req, res);
+    if (!workspace) return;
     if (!req.file) {
       return res.status(400).json({
         success: false,
@@ -151,12 +166,7 @@ class ExpenseController {
       });
     }
 
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+    await ExpenseService.assertExcelAllowed(workspace, "import");
 
     const result = await excelService.import<ExpenseExcelRow>(
       req.file,
@@ -178,14 +188,15 @@ class ExpenseController {
       return res.status(400).json(result);
     }
 
-    const summary = await ExpenseService.bulkImport(
-      result.rows,
-      req.user.userId,
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: "Expenses imported successfully.",
+    const summary = await ExpenseService.bulkImport(result.rows, workspace);
+    return res.status(summary.imported === 0 ? 400 : 200).json({
+      success: summary.imported > 0,
+      message:
+        summary.imported === 0
+          ? "No expense records imported."
+          : summary.skipped > 0
+            ? "Expense import completed with rejected rows."
+            : "Expense import completed.",
       summary,
     });
   };

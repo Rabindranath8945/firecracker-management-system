@@ -8,7 +8,7 @@ class AuthController {
   /* -------------------------------------------------------------------------- */
 
   googleLogin = async (req: Request, res: Response) => {
-    try {
+    {
       const { credential, deviceId } = req.body ?? {};
 
       if (!credential) {
@@ -31,13 +31,6 @@ class AuthController {
         success: true,
         message: "Login successful.",
         data: result,
-      });
-    } catch (error) {
-      console.error(error);
-
-      return res.status(500).json({
-        success: false,
-        message: "Internal Server Error",
       });
     }
   };
@@ -83,7 +76,7 @@ class AuthController {
   };
 
   refresh = async (req: Request, res: Response) => {
-    const { refreshToken } = req.body;
+    const { refreshToken } = req.body ?? {};
 
     const data = await authService.refresh(refreshToken);
 
@@ -94,7 +87,7 @@ class AuthController {
   };
 
   logout = async (req: Request, res: Response) => {
-    const { refreshToken } = req.body;
+    const { refreshToken } = req.body ?? {};
 
     await authService.logout(refreshToken);
 

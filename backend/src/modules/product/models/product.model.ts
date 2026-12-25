@@ -31,8 +31,6 @@ const ProductSchema = new Schema<IProduct>(
 
       required: true,
 
-      unique: true,
-
       trim: true,
 
       uppercase: true,
@@ -266,30 +264,11 @@ const ProductSchema = new Schema<IProduct>(
 );
 
 /* ========================================================================== */
-/* EXISTING INDEXES — PRESERVE FOR COMPATIBILITY                               */
+/* NON-UNIQUE LEGACY LOOKUP INDEXES                                             */
 /* ========================================================================== */
 
-ProductSchema.index(
-  {
-    barcode: 1,
-  },
-  {
-    unique: true,
-
-    sparse: true,
-  },
-);
-
-ProductSchema.index(
-  {
-    subCategory: 1,
-
-    name: 1,
-  },
-  {
-    unique: true,
-  },
-);
+// Global unique code/barcode/name indexes are no longer declared here.
+// Existing database indexes are NOT dropped by this schema change.
 
 ProductSchema.index({
   category: 1,

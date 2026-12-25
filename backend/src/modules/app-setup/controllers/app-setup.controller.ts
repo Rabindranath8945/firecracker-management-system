@@ -15,9 +15,9 @@ class AppSetupController {
   /*                                   Basic                                    */
   /* -------------------------------------------------------------------------- */
 
-  async get(_req: Request, res: Response) {
+  async get(req: Request, res: Response) {
     try {
-      const setup = await AppSetupService.get();
+      const setup = await AppSetupService.getByUser(req.user!.userId);
 
       return res.json({
         success: true,

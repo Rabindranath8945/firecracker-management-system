@@ -1,3 +1,12 @@
+import {
+  isExcelMoney,
+  parseOptionalExcelMoney,
+} from "../../../common/excel/utils/excel-money.js";
+import { ApiError } from "../../../common/errors/ApiErrors.js";
+import {
+  verifyExcelWorkspace,
+  assertExcelRows,
+} from "../../import-export/helpers/verify-excel-workspace.js";
 import { Types } from "mongoose";
 import SupplierRepository, {
   type SupplierQueryOptions,
@@ -11,7 +20,8 @@ import {
 import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
 import type { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
 
-const normalizeCode = (value: string) => value.trim().toUpperCase();
+const normalizeCode = (value: unknown) =>
+  typeof value === "string" ? value.trim().toUpperCase() : "";
 function duplicateKey(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -145,19 +155,21 @@ class SupplierService {
     workspace: BusinessWorkspace,
     operation: "import" | "export",
   ) {
+    await verifyExcelWorkspace(workspace, "SUPPLIERS");
     const { businessId, ownerId } = assertWorkspace(workspace);
     const settings = await SettingsRepository.findProductSettingsByBusinessId(
       businessId,
       ownerId,
     );
     if (!settings)
-      throw new Error("Settings not found for the selected business.");
+      throw new ApiError(403, "Settings not found for the selected business.");
     const allowed =
       operation === "import"
         ? settings.dataManagement?.allowImport
         : settings.dataManagement?.allowExport;
     if (allowed !== true)
-      throw new Error(
+      throw new ApiError(
+        403,
         `Supplier Excel ${operation} is disabled for this business.`,
       );
   }
@@ -170,13 +182,18 @@ class SupplierService {
   async bulkImport(rows: SupplierExcelRow[], workspace: BusinessWorkspace) {
     const { userId, businessId } = assertWorkspace(workspace);
     await this.assertExcelAllowed(workspace, "import");
+    assertExcelRows(rows);
     const [existingSuppliers, existingMobiles] = await Promise.all([
       SupplierRepository.findByCodes(
         rows.map((row) => normalizeCode(row.supplierCode)).filter(Boolean),
         businessId,
       ),
       SupplierRepository.findByMobiles(
-        rows.map((row) => row.mobile).filter(Boolean),
+        rows
+          .map((row) =>
+            typeof row.mobile === "string" ? row.mobile.trim() : "",
+          )
+          .filter(Boolean),
         businessId,
       ),
     ]);
@@ -186,7 +203,11 @@ class SupplierService {
     let imported = 0;
     for (const [index, row] of rows.entries()) {
       const supplierCode = normalizeCode(row.supplierCode);
-      const parsed = createSupplierSchema.safeParse({ ...row, supplierCode });
+      const parsed = createSupplierSchema.safeParse({
+        ...row,
+        supplierCode,
+        openingBalance: parseOptionalExcelMoney(row.openingBalance),
+      });
       if (!supplierCode) {
         errors.push({
           row: index + 2,
@@ -206,6 +227,18 @@ class SupplierService {
         continue;
       }
       const validated = parsed.data;
+      if (!isExcelMoney(validated.openingBalance)) {
+        errors.push({
+          row: index + 2,
+          field: "openingBalance",
+          message:
+            "Opening balance must be a valid nonnegative amount in paise.",
+        });
+        continue;
+      }
+      validated.openingBalance =
+        Math.round(validated.openingBalance * 100) / 100;
+
       if (codes.has(supplierCode)) {
         errors.push({
           row: index + 2,

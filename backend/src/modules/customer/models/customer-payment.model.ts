@@ -1,7 +1,14 @@
 import { Schema, model } from "mongoose";
+import type { ICustomerPayment } from "../interfaces/customer-payment.interface.js";
 
-const customerPaymentSchema = new Schema(
+const customerPaymentSchema = new Schema<ICustomerPayment>(
   {
+    businessId: {
+      type: Schema.Types.ObjectId,
+      ref: "Business",
+      required: true,
+      immutable: true,
+    },
     customer: {
       type: Schema.Types.ObjectId,
       ref: "Customer",
@@ -67,4 +74,10 @@ customerPaymentSchema.index({
   referenceSale: 1,
 });
 
-export default model("CustomerPayment", customerPaymentSchema);
+customerPaymentSchema.index({ businessId: 1, customer: 1, createdAt: -1 });
+customerPaymentSchema.index({ businessId: 1, referenceSale: 1 });
+
+export default model<ICustomerPayment>(
+  "CustomerPayment",
+  customerPaymentSchema,
+);

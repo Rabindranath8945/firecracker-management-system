@@ -1,3 +1,4 @@
+import type { ClientSession } from "mongoose";
 import Business from "../models/business.model.js";
 
 import { IBusiness } from "../interfaces/business.interface.js";
@@ -7,8 +8,11 @@ class BusinessRepository {
   /*                                  Create                                    */
   /* -------------------------------------------------------------------------- */
 
-  create(data: Partial<IBusiness>) {
-    return Business.create(data);
+  async create(data: Partial<IBusiness>, session?: ClientSession) {
+    if (!session) return Business.create(data);
+    const [business] = await Business.create([data], { session });
+    if (!business) throw new Error("Business creation failed.");
+    return business;
   }
 
   /* -------------------------------------------------------------------------- */
