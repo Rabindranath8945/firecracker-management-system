@@ -1,4 +1,5 @@
 import { Schema, model } from "mongoose";
+import { isValidExpenseAmount } from "../utils/expense-values.js";
 
 import { IExpense } from "../interfaces/expense.interface.js";
 import {
@@ -8,10 +9,16 @@ import {
 
 const expenseSchema = new Schema<IExpense>(
   {
+    businessId: {
+      type: Schema.Types.ObjectId,
+      ref: "Business",
+      required: true,
+      immutable: true,
+    },
+
     expenseNo: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       uppercase: true,
     },
@@ -31,7 +38,11 @@ const expenseSchema = new Schema<IExpense>(
     amount: {
       type: Number,
       required: true,
-      min: 0,
+      min: 0.01,
+      validate: {
+        validator: isValidExpenseAmount,
+        message: "Invalid expense amount.",
+      },
     },
 
     paymentMethod: {
@@ -83,6 +94,15 @@ expenseSchema.index({
 
 expenseSchema.index({
   isActive: 1,
+});
+
+expenseSchema.index({ businessId: 1, expenseNo: 1 }, { unique: true });
+expenseSchema.index({ businessId: 1, isActive: 1, expenseDate: -1 });
+expenseSchema.index({
+  businessId: 1,
+  category: 1,
+  isActive: 1,
+  expenseDate: -1,
 });
 
 export default model<IExpense>("Expense", expenseSchema);

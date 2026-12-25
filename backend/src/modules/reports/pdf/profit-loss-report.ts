@@ -16,6 +16,8 @@ interface ProfitLossReportOptions {
   dateRange: string;
 
   sales: number;
+  netSales: number;
+  outputTax: number;
 
   purchase: number;
 
@@ -37,6 +39,8 @@ export async function generateProfitLossReport({
   generatedBy,
   dateRange,
   sales,
+  netSales,
+  outputTax,
   purchase,
   expense,
   purchaseCost,
@@ -58,17 +62,22 @@ export async function generateProfitLossReport({
 
     summary: [
       {
-        label: "Sales",
+        label: "Billed Sales (Including Tax)",
         value: `Rs. ${Number(sales ?? 0).toFixed(2)}`,
       },
 
+      { label: "Output Tax", value: `Rs. ${outputTax.toFixed(2)}` },
       {
-        label: "Purchase",
+        label: "Net Sales (Excluding Tax)",
+        value: `Rs. ${netSales.toFixed(2)}`,
+      },
+      {
+        label: "Purchases (Informational)",
         value: `Rs. ${Number(purchase ?? 0).toFixed(2)}`,
       },
 
       {
-        label: "Purchase Cost",
+        label: "Cost of Goods Sold",
         value: `Rs. ${Number(purchaseCost ?? 0).toFixed(2)}`,
       },
 

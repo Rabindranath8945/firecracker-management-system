@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 
 import { authController } from "../controllers/auth.controller.js";
 
@@ -6,14 +7,26 @@ import { authenticate } from "../middleware/auth.middleware.js";
 import { asyncHandler } from "../../../common/utils/async-handler.js";
 
 const router = Router();
+const loginLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+const refreshLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
 
 /* -------------------------------------------------------------------------- */
 /*                                Authentication                              */
 /* -------------------------------------------------------------------------- */
 
-router.post("/google", asyncHandler(authController.googleLogin));
+router.post("/google", loginLimit, asyncHandler(authController.googleLogin));
 
-router.post("/refresh", asyncHandler(authController.refresh));
+router.post("/refresh", refreshLimit, asyncHandler(authController.refresh));
 
 router.post("/logout", asyncHandler(authController.logout));
 

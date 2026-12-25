@@ -95,6 +95,7 @@ class InvitationController {
   async getById(req: Request, res: Response) {
     const invitation = await InvitationService.getInvitationById(
       String(req.params.id),
+      req.user!.userId,
     );
 
     return res.json({
@@ -171,13 +172,7 @@ class InvitationController {
     const invitation = await InvitationService.attachJoinRequest(
       invitationId,
       userId,
-      {
-        email: user.email,
-
-        googleId: user.googleId,
-
-        profilePicture: user.profilePicture,
-      },
+      req.body?.token,
     );
 
     return res.json({

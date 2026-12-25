@@ -1,155 +1,48 @@
 import { Schema, model } from "mongoose";
+import type { ISale } from "../interfaces/sales.interface.js";
 
-import { ISale } from "../interfaces/sales.interface.js";
-import {
-  SALES_PAYMENT_METHODS,
-  SALES_PAYMENT_STATUS,
-} from "../constants/sales.constants.js";
-
+const SALES_PAYMENT_STATUS = ["PAID", "PARTIAL", "DUE"] as const;
+const paymentMethods = [
+  "CASH",
+  "UPI",
+  "CARD",
+  "BANK",
+  "CREDIT",
+  "MIXED",
+] as const;
 const saleItemSchema = new Schema(
   {
-    product: {
-      type: Schema.Types.ObjectId,
-      ref: "Product",
-      required: true,
-    },
-
-    productCode: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    productName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    unit: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    category: {
-      type: Schema.Types.ObjectId,
-      ref: "Category",
-    },
-
-    categoryName: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    hsnCode: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-    barcode: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    brand: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-
-    productTax: {
-      type: Number,
-      default: 0,
-      min: 0,
-      max: 100,
-    },
-
-    purchasePrice: {
-      type: Number,
-      required: true,
-      min: 0,
-    },
-
-    sellingPrice: {
-      type: Number,
-      required: true,
-      min: 0,
-    },
-
-    quantity: {
-      type: Number,
-      required: true,
-      min: 1,
-    },
-
-    discount: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-
-    tax: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-
-    total: {
-      type: Number,
-      required: true,
-      min: 0,
-    },
-
-    profit: {
-      type: Number,
-      required: true,
-      default: 0,
-      min: 0,
-    },
+    product: { type: Schema.Types.ObjectId, ref: "Product", required: true },
+    productCode: { type: String, required: true },
+    productName: { type: String, required: true },
+    barcode: String,
+    hsnCode: String,
+    brand: String,
+    category: { type: Schema.Types.ObjectId, ref: "Category" },
+    subCategory: { type: Schema.Types.ObjectId, ref: "SubCategory" },
+    unit: { type: String, required: true },
+    purchasePrice: { type: Number, required: true, min: 0 },
+    sellingPrice: { type: Number, required: true, min: 0 },
+    quantity: { type: Number, required: true, min: 0.000000001 },
+    discount: { type: Number, default: 0, min: 0 },
+    productTax: { type: Number, default: 0, min: 0 },
+    tax: { type: Number, default: 0, min: 0, max: 100 },
+    total: { type: Number, required: true, min: 0 },
+    profit: { type: Number, required: true },
   },
-  {
-    _id: false,
-  },
+  { _id: false },
 );
+
 const paymentSchema = new Schema(
   {
-    method: {
-      type: String,
-      enum: SALES_PAYMENT_METHODS,
-      required: true,
-    },
-
-    cash: {
-      type: Number,
-      default: 0,
-    },
-
-    upi: {
-      type: Number,
-      default: 0,
-    },
-
-    card: {
-      type: Number,
-      default: 0,
-    },
-
-    bank: {
-      type: Number,
-      default: 0,
-    },
-
-    credit: {
-      type: Number,
-      default: 0,
-    },
+    method: { type: String, enum: paymentMethods, required: true },
+    cash: { type: Number, default: 0, min: 0 },
+    upi: { type: Number, default: 0, min: 0 },
+    card: { type: Number, default: 0, min: 0 },
+    bank: { type: Number, default: 0, min: 0 },
+    credit: { type: Number, default: 0, min: 0 },
   },
-  {
-    _id: false,
-  },
+  { _id: false },
 );
 
 const salesSchema = new Schema<ISale>(
@@ -158,12 +51,13 @@ const salesSchema = new Schema<ISale>(
       type: Schema.Types.ObjectId,
       ref: "Business",
       required: true,
+      immutable: true,
       index: true,
     },
     saleNo: {
       type: String,
       required: true,
-      unique: true,
+      immutable: true,
       trim: true,
       uppercase: true,
     },
@@ -171,7 +65,7 @@ const salesSchema = new Schema<ISale>(
     invoiceNo: {
       type: String,
       required: true,
-      unique: true,
+      immutable: true,
       trim: true,
       uppercase: true,
     },
@@ -281,4 +175,7 @@ salesSchema.index({
   saleDate: -1,
 });
 
+salesSchema.index({ businessId: 1, saleNo: 1 }, { unique: true });
+salesSchema.index({ businessId: 1, invoiceNo: 1 }, { unique: true });
+salesSchema.index({ businessId: 1, customer: 1, isActive: 1, saleDate: -1 });
 export default model<ISale>("Sale", salesSchema);

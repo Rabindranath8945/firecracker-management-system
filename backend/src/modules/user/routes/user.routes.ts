@@ -93,7 +93,7 @@ router.post(
 router.get(
   "/employees",
   authenticate,
-  authorize("OWNER", "MANAGER"),
+  authorize("OWNER"),
   asyncHandler(UserController.getEmployees),
 );
 
@@ -103,7 +103,7 @@ router.get(
 router.get(
   "/employees/:id",
   authenticate,
-  authorize("OWNER", "MANAGER"),
+  authorize("OWNER"),
   asyncHandler(UserController.getEmployeeById),
 );
 
@@ -123,7 +123,7 @@ router.get(
 router.put(
   "/employees/:id",
   authenticate,
-  authorize("OWNER", "MANAGER"),
+  authorize("OWNER"),
   asyncHandler(UserController.updateEmployee),
 );
 

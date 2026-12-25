@@ -4,7 +4,7 @@ import { z } from "zod";
 /* Payment                                                                    */
 /* -------------------------------------------------------------------------- */
 
-const paymentSchema = z.object({
+export const paymentSchema = z.object({
   method: z.enum(["CASH", "UPI", "CARD", "BANK", "CREDIT", "MIXED"]),
 
   cash: z.number().min(0),
@@ -23,7 +23,10 @@ const paymentSchema = z.object({
 /* -------------------------------------------------------------------------- */
 
 const createSaleItemSchema = z.object({
-  product: z.string().trim().min(1),
+  product: z
+    .string()
+    .trim()
+    .regex(/^[a-f0-9]{24}$/i, "Invalid product id."),
 
   quantity: z.number().positive(),
 
@@ -41,11 +44,15 @@ const createSaleItemSchema = z.object({
 /* -------------------------------------------------------------------------- */
 
 export const createSaleSchema = z.object({
-  customer: z.string().optional(),
+  customer: z
+    .union([z.literal(""), z.string().regex(/^[a-f0-9]{24}$/i)])
+    .optional(),
 
-  items: z.array(createSaleItemSchema).min(1),
+  items: z.array(createSaleItemSchema).min(1).max(500),
 
   paymentMethod: z.enum(["CASH", "UPI", "CARD", "BANK", "CREDIT", "MIXED"]),
+
+  payment: paymentSchema.optional(),
 
   discount: z.number().min(0),
 
@@ -59,7 +66,10 @@ export const createSaleSchema = z.object({
 /* -------------------------------------------------------------------------- */
 
 const saleItemSchema = z.object({
-  product: z.string().trim().min(1),
+  product: z
+    .string()
+    .trim()
+    .regex(/^[a-f0-9]{24}$/i, "Invalid product id."),
 
   quantity: z.number().positive(),
 
@@ -83,7 +93,9 @@ const finalPaymentSchema = paymentSchema;
 /* -------------------------------------------------------------------------- */
 
 export const finalSaleSchema = z.object({
-  customer: z.string().optional(),
+  customer: z
+    .union([z.literal(""), z.string().regex(/^[a-f0-9]{24}$/i)])
+    .optional(),
 
   saleDate: z.coerce.date(),
 
@@ -106,7 +118,7 @@ export const finalSaleSchema = z.object({
 /* Update Validation                                                          */
 /* -------------------------------------------------------------------------- */
 
-export const updateSaleSchema = finalSaleSchema.partial();
+export const updateSaleSchema = finalSaleSchema.partial().strict();
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */

@@ -11,6 +11,8 @@ import type {
   ImportResult,
 } from "../types/import-export.types.js";
 
+import SalesImportExportService from "./sales-import-export.service.js";
+import PurchaseImportExportService from "./purchase-import-export.service.js";
 import ProductImportExportService from "./product-import-export.service.js";
 
 /* ========================================================================== */
@@ -143,10 +145,14 @@ class ImportExportService {
         return ProductImportExportService.exportProducts(workspace);
 
       case "SALE":
+        return SalesImportExportService.exportSales(
+          workspace.businessId,
+          userId,
+        );
       case "PURCHASE":
-        throw new ApiError(
-          503,
-          "This export operation is temporarily unavailable.",
+        return PurchaseImportExportService.exportPurchases(
+          workspace.businessId,
+          userId,
         );
 
       default:

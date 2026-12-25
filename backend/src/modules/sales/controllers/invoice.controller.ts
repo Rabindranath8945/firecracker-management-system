@@ -1,13 +1,21 @@
 import { Request, Response } from "express";
 
 import InvoiceService from "../pdf/invoice.service.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
 
 class InvoiceController {
   async download(req: Request, res: Response) {
     try {
       const saleId = String(req.params.id);
 
-      const pdf = await InvoiceService.generatePdf(saleId);
+      const workspace = res.locals.businessWorkspace as
+        | BusinessWorkspace
+        | undefined;
+      if (!workspace || workspace.userId !== req.user?.userId)
+        return res
+          .status(403)
+          .json({ success: false, message: "Business access denied." });
+      const pdf = await InvoiceService.generatePdf(saleId, workspace);
 
       res.setHeader("Content-Type", "application/pdf");
 

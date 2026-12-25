@@ -14,7 +14,7 @@ const MAX_CELL_LENGTH = 10000;
 /* CELL VALUE NORMALIZATION                                                   */
 /* ========================================================================== */
 
-function getCellValue(cell: ExcelJS.Cell): unknown {
+function getCellValue(cell: ExcelJS.Cell, maxCellLength: number): unknown {
   const value = cell.value;
 
   if (value === null || value === undefined) {
@@ -75,7 +75,7 @@ function getCellValue(cell: ExcelJS.Cell): unknown {
 
   const text = cell.text.trim();
 
-  if (text.length > MAX_CELL_LENGTH) {
+  if (text.length > maxCellLength) {
     throw new Error(`Cell ${cell.address} exceeds the maximum text length.`);
   }
 
@@ -88,7 +88,24 @@ function getCellValue(cell: ExcelJS.Cell): unknown {
 
 export async function importExcel(
   buffer: Buffer,
+  options: {
+    maxRows?: number;
+    maxCellLength?: number;
+    allowEmpty?: boolean;
+  } = {},
 ): Promise<Record<string, unknown>[]> {
+  const maxRows = options.maxRows ?? MAX_ROWS;
+  const maxCellLength = options.maxCellLength ?? MAX_CELL_LENGTH;
+  if (
+    !Number.isInteger(maxRows) ||
+    maxRows < 1 ||
+    maxRows > MAX_ROWS ||
+    !Number.isInteger(maxCellLength) ||
+    maxCellLength < 1 ||
+    maxCellLength > 32767
+  ) {
+    throw new Error("Invalid Excel import limits.");
+  }
   /* ------------------------------------------------------------------------ */
   /* VALIDATE BUFFER                                                          */
   /* ------------------------------------------------------------------------ */
@@ -140,8 +157,8 @@ export async function importExcel(
   /* VALIDATE WORKSHEET DIMENSIONS                                            */
   /* ------------------------------------------------------------------------ */
 
-  if (worksheet.rowCount > MAX_ROWS + 1) {
-    throw new Error(`Excel worksheet cannot exceed ${MAX_ROWS} data rows.`);
+  if (worksheet.rowCount > maxRows + 1) {
+    throw new Error(`Excel worksheet cannot exceed ${maxRows} data rows.`);
   }
 
   if (worksheet.columnCount > MAX_COLUMNS) {
@@ -224,7 +241,7 @@ export async function importExcel(
     for (const [columnNumber, header] of headers) {
       const cell = row.getCell(columnNumber);
 
-      const value = getCellValue(cell);
+      const value = getCellValue(cell, maxCellLength);
 
       item[header] = value;
 
@@ -245,6 +262,7 @@ export async function importExcel(
   }
 
   if (!hasDataRows) {
+    if (options.allowEmpty) return [];
     throw new Error("Excel worksheet contains no data.");
   }
 

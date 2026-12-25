@@ -160,6 +160,18 @@ class SupplierPaymentService {
   }
 
   async create(data: unknown, workspace: BusinessWorkspace) {
+    return this.transaction((session) =>
+      this.createForSync(data, workspace, session),
+    );
+  }
+
+  async createForSync(
+    data: unknown,
+    workspace: BusinessWorkspace,
+    session: ClientSession,
+  ) {
+    if (!session.inTransaction())
+      throw new Error("Active supplier payment transaction required.");
     const { businessId, userId } = workspaceOf(workspace);
     const validated = createSupplierPaymentSchema.parse(data);
     const supplierId = new Types.ObjectId(validated.supplier).toHexString();
@@ -170,50 +182,44 @@ class SupplierPaymentService {
     if (validated.paymentType === "CURRENT_PURCHASE" && !reference)
       throw new Error("CURRENT_PURCHASE requires a reference purchase.");
 
-    return this.transaction(async (session) => {
-      // Shared ledger lock prevents concurrent supplier payments from spending
-      // the same outstanding balance. The purchase module will use it too.
-      await SupplierRepository.lockPaymentLedger(
+    // Shared ledger lock prevents concurrent supplier payments from spending
+    // the same outstanding balance. The purchase module will use it too.
+    await SupplierRepository.lockPaymentLedger(supplierId, businessId, session);
+    await this.assertOutstanding(supplierId, businessId, amount, session);
+    if (validated.paymentType === "CURRENT_PURCHASE") {
+      await this.adjustPurchase(
+        reference!,
+        supplierId,
+        workspace,
+        amount,
+        session,
+      );
+    } else if (reference) {
+      // PREVIOUS_DUE reference is context only; do NOT change that purchase.
+      await this.findReference(
+        reference,
         supplierId,
         businessId,
         session,
+        true,
       );
-      await this.assertOutstanding(supplierId, businessId, amount, session);
-      if (validated.paymentType === "CURRENT_PURCHASE") {
-        await this.adjustPurchase(
-          reference!,
-          supplierId,
-          workspace,
-          amount,
-          session,
-        );
-      } else if (reference) {
-        // PREVIOUS_DUE reference is context only; do NOT change that purchase.
-        await this.findReference(
-          reference,
-          supplierId,
-          businessId,
-          session,
-          true,
-        );
-      }
-      return SupplierPaymentRepository.create(
-        {
-          supplier: new Types.ObjectId(supplierId),
-          amount: amount / 100,
-          paymentMethod: validated.paymentMethod,
-          paymentType: validated.paymentType,
-          paymentDate: validated.paymentDate,
-          notes: validated.notes ?? "",
-          ...(reference
-            ? { referencePurchase: new Types.ObjectId(reference) }
-            : {}),
-          createdBy: new Types.ObjectId(userId),
-        },
-        businessId,
-        session,
-      );
-    });
+    }
+    return SupplierPaymentRepository.create(
+      {
+        supplier: new Types.ObjectId(supplierId),
+        amount: amount / 100,
+        paymentMethod: validated.paymentMethod,
+        paymentType: validated.paymentType,
+        paymentDate: validated.paymentDate,
+        notes: validated.notes ?? "",
+        ...(reference
+          ? { referencePurchase: new Types.ObjectId(reference) }
+          : {}),
+        createdBy: new Types.ObjectId(userId),
+      },
+      businessId,
+      session,
+    );
   }
 
   async getById(id: string, workspace: BusinessWorkspace) {

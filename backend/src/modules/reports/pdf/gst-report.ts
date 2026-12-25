@@ -24,6 +24,11 @@ interface GSTReportOptions {
   dateRange: string;
 
   rows: GSTReportRow[];
+  recordedGST: number;
+  calculatedGST: number;
+  difference: number;
+  invoiceDiscount: number;
+  mismatchedInvoices: number;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -35,16 +40,19 @@ export async function generateGSTReport({
   generatedBy,
   dateRange,
   rows,
+  recordedGST,
+  calculatedGST,
+  difference,
+  invoiceDiscount,
+  mismatchedInvoices,
 }: GSTReportOptions): Promise<Buffer> {
   const taxable = rows.reduce(
     (sum, item) => sum + Number(item.taxableAmount ?? 0),
     0,
   );
 
-  const gst = rows.reduce((sum, item) => sum + Number(item.gstAmount ?? 0), 0);
-
   const options: PdfOptions = {
-    title: "GST Report",
+    title: "Sales GST Diagnostic Report",
 
     company: business,
 
@@ -89,9 +97,19 @@ export async function generateGSTReport({
       },
 
       {
-        label: "GST Amount",
-        value: `Rs. ${gst.toFixed(2)}`,
+        label: "Calculated Output GST",
+        value: `Rs. ${calculatedGST.toFixed(2)}`,
         highlight: true,
+      },
+      { label: "Recorded Output GST", value: `Rs. ${recordedGST.toFixed(2)}` },
+      {
+        label: "Recorded minus Calculated",
+        value: `Rs. ${difference.toFixed(2)}`,
+      },
+      { label: "Invoices with GST Differences", value: mismatchedInvoices },
+      {
+        label: "Invoice Discounts (After Line Tax)",
+        value: `Rs. ${invoiceDiscount.toFixed(2)}`,
       },
     ],
   };

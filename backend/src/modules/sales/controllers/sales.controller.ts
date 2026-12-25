@@ -1,7 +1,16 @@
+import SalesImportExportService from "../../import-export/services/sales-import-export.service.js";
 import { Request, Response } from "express";
 
 import SalesService from "../services/sales.service.js";
-import { excelService } from "../../../common/excel/index.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+function scope(req: Request, res: Response): BusinessWorkspace {
+  const workspace = res.locals.businessWorkspace as
+    | BusinessWorkspace
+    | undefined;
+  if (!req.user?.userId || !workspace || workspace.userId !== req.user.userId)
+    throw new Error("Verified sales business workspace required.");
+  return workspace;
+}
 
 class SalesController {
   create = async (req: Request, res: Response) => {
@@ -12,7 +21,7 @@ class SalesController {
       });
     }
 
-    const sale = await SalesService.create(req.body, req.user.userId);
+    const sale = await SalesService.create(req.body, scope(req, res));
 
     return res.status(201).json({
       success: true,
@@ -22,57 +31,62 @@ class SalesController {
   };
 
   getAll = async (req: Request, res: Response) => {
-    const parseStartOfDay = (value: string): Date => {
-      const [year, month, day] = value.split("-").map(Number);
-
-      return new Date(year, month - 1, day, 0, 0, 0, 0);
+    const parseDay = (value: string, end: boolean): Date => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
+        throw new Error("Invalid sale date.");
+      const parsed = new Date(value + "T00:00:00.000Z");
+      if (
+        !Number.isFinite(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== value
+      )
+        throw new Error("Invalid sale date.");
+      return new Date(
+        parsed.getTime() - 330 * 60 * 1000 + (end ? 86400000 - 1 : 0),
+      );
     };
-
-    const parseEndOfDay = (value: string): Date => {
-      const [year, month, day] = value.split("-").map(Number);
-
-      return new Date(year, month - 1, day, 23, 59, 59, 999);
-    };
-
     const fromDate = req.query.fromDate
-      ? parseStartOfDay(String(req.query.fromDate))
+      ? parseDay(String(req.query.fromDate), false)
       : undefined;
-
     const toDate = req.query.toDate
-      ? parseEndOfDay(String(req.query.toDate))
+      ? parseDay(String(req.query.toDate), true)
       : undefined;
 
-    const sales = await SalesService.getAll({
-      page: Number(req.query.page) || 1,
+    const sales = await SalesService.getAll(
+      {
+        page: Number(req.query.page) || 1,
 
-      limit: Number(req.query.limit) || 20,
+        limit: Number(req.query.limit) || 20,
 
-      search: req.query.search ? String(req.query.search) : undefined,
+        search: req.query.search ? String(req.query.search) : undefined,
 
-      customer: req.query.customer ? String(req.query.customer) : undefined,
+        customer: req.query.customer ? String(req.query.customer) : undefined,
 
-      paymentStatus: req.query.paymentStatus
-        ? String(req.query.paymentStatus)
-        : undefined,
-
-      paymentMethod: req.query.paymentMethod
-        ? String(req.query.paymentMethod)
-        : undefined,
-
-      fromDate,
-
-      toDate,
-
-      sort: req.query.sort ? String(req.query.sort) : undefined,
-
-      order:
-        req.query.order === "asc" || req.query.order === "desc"
-          ? req.query.order
+        paymentStatus: req.query.paymentStatus
+          ? String(req.query.paymentStatus)
           : undefined,
 
-      isActive:
-        req.query.isActive !== undefined ? req.query.isActive === "true" : true,
-    });
+        paymentMethod: req.query.paymentMethod
+          ? String(req.query.paymentMethod)
+          : undefined,
+
+        fromDate,
+
+        toDate,
+
+        sort: req.query.sort ? String(req.query.sort) : undefined,
+
+        order:
+          req.query.order === "asc" || req.query.order === "desc"
+            ? req.query.order
+            : undefined,
+
+        isActive:
+          req.query.isActive !== undefined
+            ? req.query.isActive === "true"
+            : true,
+      },
+      scope(req, res),
+    );
 
     return res.status(200).json({
       success: true,
@@ -81,8 +95,8 @@ class SalesController {
     });
   };
 
-  getSummary = async (_req: Request, res: Response) => {
-    const summary = await SalesService.getSummary();
+  getSummary = async (req: Request, res: Response) => {
+    const summary = await SalesService.getSummary(scope(req, res));
 
     return res.status(200).json({
       success: true,
@@ -91,7 +105,7 @@ class SalesController {
   };
 
   getNextCode = async (req: Request, res: Response) => {
-    const saleNo = await SalesService.getNextCode(req.user!.userId);
+    const saleNo = await SalesService.getNextCode(scope(req, res));
 
     return res.status(200).json({
       success: true,
@@ -102,7 +116,10 @@ class SalesController {
   };
 
   getById = async (req: Request, res: Response) => {
-    const sale = await SalesService.getById(String(req.params.id));
+    const sale = await SalesService.getById(
+      String(req.params.id),
+      scope(req, res),
+    );
 
     return res.status(200).json({
       success: true,
@@ -122,7 +139,7 @@ class SalesController {
     const sale = await SalesService.update(
       String(req.params.id),
       req.body,
-      req.user.userId,
+      scope(req, res),
     );
 
     return res.status(200).json({
@@ -140,7 +157,7 @@ class SalesController {
       });
     }
 
-    await SalesService.delete(String(req.params.id), req.user.userId);
+    await SalesService.delete(String(req.params.id), scope(req, res));
 
     return res.status(200).json({
       success: true,
@@ -148,11 +165,19 @@ class SalesController {
     });
   };
 
-  exportExcel = async (_req: Request, res: Response) => {
-    return res.status(501).json({
-      success: false,
-      message: "Sales export not implemented yet.",
-    });
+  exportExcel = async (req: Request, res: Response) => {
+    const workspace = scope(req, res);
+    const buffer = await SalesImportExportService.exportSales(
+      workspace.businessId,
+      workspace.userId,
+    );
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader("Content-Disposition", 'attachment; filename="sales.xlsx"');
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).send(buffer);
   };
 
   importExcel = async (_req: Request, res: Response) => {

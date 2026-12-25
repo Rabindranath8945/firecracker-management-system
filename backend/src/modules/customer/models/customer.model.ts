@@ -4,10 +4,16 @@ import { ICustomer } from "../interfaces/customer.interface.js";
 
 const customerSchema = new Schema<ICustomer>(
   {
+    businessId: {
+      type: Schema.Types.ObjectId,
+      ref: "Business",
+      required: true,
+      immutable: true,
+    },
+
     customerCode: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       uppercase: true,
     },
@@ -106,5 +112,12 @@ const customerSchema = new Schema<ICustomer>(
     timestamps: true,
   },
 );
+
+// Preserve existing lookup indexes while replacing global code uniqueness.
+customerSchema.index({ name: 1 });
+customerSchema.index({ mobile: 1 });
+customerSchema.index({ businessId: 1, customerCode: 1 }, { unique: true });
+customerSchema.index({ businessId: 1, isActive: 1, name: 1 });
+customerSchema.index({ businessId: 1, mobile: 1 }, { unique: true });
 
 export default model<ICustomer>("Customer", customerSchema);

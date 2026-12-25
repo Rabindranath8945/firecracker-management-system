@@ -48,7 +48,7 @@ router.post(
 router.get(
   "/",
   authenticate,
-  authorize("OWNER", "MANAGER"),
+  authorize("OWNER"),
   asyncHandler(InvitationController.latest),
 );
 
@@ -62,7 +62,7 @@ router.get(
 router.get(
   "/pending",
   authenticate,
-  authorize("OWNER", "MANAGER"),
+  authorize("OWNER"),
   asyncHandler(InvitationController.pending),
 );
 
@@ -76,7 +76,7 @@ router.get(
 router.get(
   "/:id",
   authenticate,
-  authorize("OWNER", "MANAGER"),
+  authorize("OWNER"),
   asyncHandler(InvitationController.getById),
 );
 

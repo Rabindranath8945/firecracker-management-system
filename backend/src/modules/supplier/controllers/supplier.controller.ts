@@ -33,13 +33,11 @@ class SupplierController {
     const workspace = workspaceFor(req, res);
     if (!workspace) return;
     const supplier = await SupplierService.create(req.body, workspace);
-    return res
-      .status(201)
-      .json({
-        success: true,
-        message: "Supplier created successfully.",
-        data: supplier,
-      });
+    return res.status(201).json({
+      success: true,
+      message: "Supplier created successfully.",
+      data: supplier,
+    });
   };
 
   getAll = async (req: Request, res: Response) => {
@@ -63,13 +61,11 @@ class SupplierController {
       },
       workspace,
     );
-    return res
-      .status(200)
-      .json({
-        success: true,
-        message: "Suppliers fetched successfully.",
-        data: suppliers,
-      });
+    return res.status(200).json({
+      success: true,
+      message: "Suppliers fetched successfully.",
+      data: suppliers,
+    });
   };
 
   getById = async (req: Request, res: Response) => {
@@ -79,13 +75,11 @@ class SupplierController {
       String(req.params.id),
       workspace,
     );
-    return res
-      .status(200)
-      .json({
-        success: true,
-        message: "Supplier fetched successfully.",
-        data: supplier,
-      });
+    return res.status(200).json({
+      success: true,
+      message: "Supplier fetched successfully.",
+      data: supplier,
+    });
   };
 
   getBalance = async (req: Request, res: Response) => {
@@ -95,13 +89,11 @@ class SupplierController {
       String(req.params.id),
       workspace,
     );
-    return res
-      .status(200)
-      .json({
-        success: true,
-        message: "Supplier balance fetched successfully.",
-        data: balance,
-      });
+    return res.status(200).json({
+      success: true,
+      message: "Supplier balance fetched successfully.",
+      data: balance,
+    });
   };
 
   update = async (req: Request, res: Response) => {
@@ -112,13 +104,11 @@ class SupplierController {
       req.body,
       workspace,
     );
-    return res
-      .status(200)
-      .json({
-        success: true,
-        message: "Supplier updated successfully.",
-        data: supplier,
-      });
+    return res.status(200).json({
+      success: true,
+      message: "Supplier updated successfully.",
+      data: supplier,
+    });
   };
 
   delete = async (req: Request, res: Response) => {
@@ -182,6 +172,7 @@ class SupplierController {
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
+    res.setHeader("Cache-Control", "no-store");
     return res.end(buffer);
   };
 
@@ -216,9 +207,16 @@ class SupplierController {
     );
     if (!result.success) return res.status(400).json(result);
     const summary = await SupplierService.bulkImport(result.rows, workspace);
-    return res
-      .status(200)
-      .json({ success: true, message: "Supplier import completed.", summary });
+    return res.status(summary.imported === 0 ? 400 : 200).json({
+      success: summary.imported > 0,
+      message:
+        summary.imported === 0
+          ? "No supplier records imported."
+          : summary.skipped > 0
+            ? "Supplier import completed with rejected rows."
+            : "Supplier import completed.",
+      summary,
+    });
   };
 }
 export default new SupplierController();

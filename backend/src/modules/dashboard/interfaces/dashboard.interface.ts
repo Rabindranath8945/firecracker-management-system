@@ -5,6 +5,7 @@ export interface DashboardBusiness {
 
 export interface DashboardOwner {
   name: string;
+  role: string;
 }
 
 export interface DashboardSalesChartItem {
@@ -40,7 +41,7 @@ export interface DashboardBusinessInsight {
 /* -------------------------------------------------------------------------- */
 
 export interface DashboardData {
-  business: DashboardBusiness | null;
+  business: DashboardBusiness;
 
   totalProducts: number;
   totalCustomers: number;
@@ -83,7 +84,9 @@ export interface DashboardSummary {
   monthlyRevenue: number;
   outstandingPayments: number;
 
+  totalProducts: number;
   totalCustomers: number;
+  totalSuppliers: number;
   lowStock: number;
 
   weeklySales: number;

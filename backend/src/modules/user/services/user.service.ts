@@ -56,20 +56,9 @@ class UserService {
       return user;
     }
 
-    const hasAllPermissions = USER_PERMISSIONS.every((permission) =>
-      user.permissions.includes(permission),
-    );
-
-    if (hasAllPermissions) {
-      return user;
-    }
-
-    const updatedUser = await userRepository.ensureOwnerPermissions(
-      user._id.toString(),
-      [...USER_PERMISSIONS] as IUser["permissions"],
-    );
-
-    return updatedUser ?? user;
+    // Derived presentation permissions only. Business authorization still checks actual ownership.
+    user.permissions = [...USER_PERMISSIONS];
+    return user;
   }
 
   /* ------------------------------------------------------------------------ */

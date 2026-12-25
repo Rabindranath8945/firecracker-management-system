@@ -1,280 +1,325 @@
 import { Types } from "mongoose";
-
-import CustomerRepository from "../repositories/customer.repository.js";
-import Customer from "../models/customer.model.js";
-import { ICustomer } from "../interfaces/customer.interface.js";
-import { CustomerExcelRow } from "../../../common/excel/types/customer-excel-row.types.js";
+import CustomerRepository, {
+  type CustomerQueryOptions,
+} from "../repositories/customer.repository.js";
 import SettingsRepository from "../../settings/repositories/settings.repository.js";
+import { assertCustomerWorkspace } from "../utils/customer-workspace.js";
+import { customerCents } from "../utils/customer-money.js";
 import { generateSequenceCode } from "../../../common/utils/generate-code.js";
-
 import {
-  CreateCustomerDto,
-  UpdateCustomerDto,
+  createCustomerSchema,
+  updateCustomerSchema,
 } from "../validators/customer.validator.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+import type { CustomerExcelRow } from "../../../common/excel/types/customer-excel-row.types.js";
+import { ApiError } from "../../../common/errors/ApiErrors.js";
+import { verifyExcelWorkspace } from "../../import-export/helpers/verify-excel-workspace.js";
 
-interface CustomerQuery {
-  page?: number;
-  limit?: number;
-  search?: string;
-  sort?: string;
-  order?: "asc" | "desc";
-  isActive?: boolean;
+const normalizeCode = (value: string) => value.trim().toUpperCase();
+function duplicateKey(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === 11000
+  );
 }
-
+function duplicateMobile(error: unknown): boolean {
+  if (!duplicateKey(error) || typeof error !== "object" || error === null)
+    return false;
+  const keyPattern = "keyPattern" in error ? error.keyPattern : undefined;
+  return (
+    typeof keyPattern === "object" &&
+    keyPattern !== null &&
+    "mobile" in keyPattern
+  );
+}
 class CustomerService {
-  async create(data: CreateCustomerDto, userId: string) {
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
+  async create(data: unknown, workspace: BusinessWorkspace) {
+    const { businessId, userId, ownerId } = assertCustomerWorkspace(workspace);
+    const validated = createCustomerSchema.parse(data);
+    if (validated.isActive === false && validated.openingBalance > 0) {
+      throw new Error("A customer with outstanding due must remain active.");
     }
-
-    const mobileExists = await CustomerRepository.findByMobile(data.mobile);
-
-    if (mobileExists) {
-      throw new Error("Mobile number already exists.");
+    if (await CustomerRepository.findByMobile(validated.mobile, businessId)) {
+      throw new Error("Mobile number already exists in this business.");
     }
-
-    const prefix = await SettingsRepository.getNumberingPrefix(
-      userId,
+    const prefix = await SettingsRepository.getNumberingPrefixByBusinessId(
+      businessId,
+      ownerId,
       "customer",
     );
+    // The compound unique index is the final concurrency protection.
+    // Retry generation when a concurrent create selected the same code.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const existing = await CustomerRepository.findCodes(businessId);
+      const customerCode = generateSequenceCode(
+        existing.map((row) => row.customerCode).filter(Boolean),
+        prefix,
+      );
+      try {
+        return await CustomerRepository.create(
+          {
+            ...validated,
+            customerCode,
+            createdBy: new Types.ObjectId(userId),
+          },
+          businessId,
+        );
+      } catch (error) {
+        if (!duplicateKey(error)) throw error;
+        if (duplicateMobile(error))
+          throw new Error("Mobile number already exists in this business.");
+        if (attempt === 4)
+          throw new Error(
+            "Customer code already exists. Verify business-specific indexes and retry.",
+          );
+      }
+    }
+    throw new Error("Unable to allocate customer code.");
+  }
 
-    const customers = await CustomerRepository.findCodes();
-
-    const customerCode = generateSequenceCode(
-      customers
-        .map((customer) => customer.customerCode)
-        .filter((code): code is string => Boolean(code)),
-      prefix,
+  async findByMobiles(mobiles: string[], workspace: BusinessWorkspace) {
+    return CustomerRepository.findByMobiles(
+      mobiles,
+      assertCustomerWorkspace(workspace).businessId,
     );
-
-    return CustomerRepository.create({
-      ...data,
-      customerCode,
-      createdBy: new Types.ObjectId(userId),
-    });
   }
 
-  async bulkCreate(customers: Partial<ICustomer>[]) {
-    return Customer.insertMany(customers, {
-      ordered: false,
-    });
+  async findDuplicateName(name: string, workspace: BusinessWorkspace) {
+    return CustomerRepository.findByName(
+      name,
+      assertCustomerWorkspace(workspace).businessId,
+    );
   }
 
-  async findByMobiles(mobiles: string[]) {
-    return Customer.find({
-      mobile: {
-        $in: mobiles,
-      },
-    }).select("mobile");
+  async findAllForExport(workspace: BusinessWorkspace) {
+    return this.exportExcel(workspace);
   }
 
-  async findDuplicateName(name: string) {
-    return CustomerRepository.findByName(name);
+  async getAll(query: CustomerQueryOptions, workspace: BusinessWorkspace) {
+    return CustomerRepository.findAll(
+      query,
+      assertCustomerWorkspace(workspace).businessId,
+    );
   }
 
-  async findAllForExport() {
-    return Customer.find({
-      isActive: true,
-    }).sort({
-      name: 1,
-    });
-  }
-
-  async getAll(query: CustomerQuery) {
-    return CustomerRepository.findAll({
-      page: query.page ?? 1,
-      limit: query.limit ?? 20,
-
-      search: query.search,
-
-      sort: query.sort,
-      order: query.order,
-
-      isActive: query.isActive ?? true,
-    });
-  }
-
-  async getById(id: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid customer id.");
-    }
-
-    const customer = await CustomerRepository.findById(id);
-
-    if (!customer) {
-      throw new Error("Customer not found.");
-    }
-
+  async getById(id: string, workspace: BusinessWorkspace) {
+    const customer = await CustomerRepository.findById(
+      id,
+      assertCustomerWorkspace(workspace).businessId,
+    );
+    if (!customer) throw new Error("Customer not found.");
     return customer;
   }
 
-  async update(id: string, data: UpdateCustomerDto, userId: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid customer id.");
+  async update(id: string, data: unknown, workspace: BusinessWorkspace) {
+    const { businessId, userId } = assertCustomerWorkspace(workspace);
+    const validated = updateCustomerSchema.parse(data);
+    const customer = await this.getById(id, workspace);
+    // openingBalance is already the running receivable. Accept a form which
+    // sends the same amount, but never apply it as a normal metadata update.
+    if (validated.openingBalance !== undefined) {
+      if (
+        customerCents(validated.openingBalance) !==
+        customerCents(customer.openingBalance)
+      ) {
+        throw new Error(
+          "Customer balance can only be changed through ledger transactions.",
+        );
+      }
+      delete validated.openingBalance;
     }
-
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
+    if (validated.isActive === false && customer.openingBalance !== 0) {
+      throw new Error(
+        "Collect outstanding dues before deactivating this customer.",
+      );
     }
-
-    const customer = await CustomerRepository.findById(id);
-
-    if (!customer) {
-      throw new Error("Customer not found.");
-    }
-
-    if (data.customerCode && data.customerCode !== customer.customerCode) {
-      const exists = await CustomerRepository.findByCode(data.customerCode);
-
-      if (exists) {
-        throw new Error("Customer code already exists.");
+    if (validated.customerCode !== undefined) {
+      validated.customerCode = normalizeCode(validated.customerCode);
+      if (
+        validated.customerCode !== customer.customerCode &&
+        (await CustomerRepository.findByCode(
+          validated.customerCode,
+          businessId,
+        ))
+      ) {
+        throw new Error("Customer code already exists in this business.");
       }
     }
-
-    if (data.mobile && data.mobile !== customer.mobile) {
-      const exists = await CustomerRepository.findByMobile(data.mobile);
-
-      if (exists) {
-        throw new Error("Mobile number already exists.");
-      }
+    if (
+      validated.mobile !== undefined &&
+      validated.mobile !== customer.mobile &&
+      (await CustomerRepository.findByMobile(validated.mobile, businessId))
+    ) {
+      throw new Error("Mobile number already exists in this business.");
     }
-
-    return CustomerRepository.update(id, {
-      ...data,
-      updatedBy: new Types.ObjectId(userId),
-    });
+    try {
+      const updated = await CustomerRepository.update(
+        id,
+        { ...validated, updatedBy: new Types.ObjectId(userId) },
+        businessId,
+      );
+      if (!updated)
+        throw new Error(
+          "Customer not found or balance changed before deactivation.",
+        );
+      return updated;
+    } catch (error) {
+      if (duplicateMobile(error))
+        throw new Error("Mobile number already exists in this business.");
+      if (duplicateKey(error))
+        throw new Error("Customer code already exists in this business.");
+      throw error;
+    }
   }
 
-  async delete(id: string, userId: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new Error("Invalid customer id.");
-    }
-
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
-    }
-
-    const customer = await CustomerRepository.findById(id);
-
-    if (!customer) {
-      throw new Error("Customer not found.");
-    }
-
-    return CustomerRepository.update(id, {
-      isActive: false,
-      updatedBy: new Types.ObjectId(userId),
-    });
-  }
-  async exportExcel() {
-    return CustomerRepository.findAllForExport();
+  async delete(id: string, workspace: BusinessWorkspace) {
+    const { businessId, userId } = assertCustomerWorkspace(workspace);
+    const existing = await this.getById(id, workspace);
+    if (existing.openingBalance !== 0)
+      throw new Error(
+        "Collect outstanding dues before deactivating this customer.",
+      );
+    const customer = await CustomerRepository.delete(id, businessId, userId);
+    if (!customer)
+      throw new Error(
+        "Customer not found or balance changed before deactivation.",
+      );
+    // Deactivate, never physically remove the customer's ledger history.
+    return customer;
   }
 
-  async bulkImport(rows: CustomerExcelRow[], userId: string) {
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new Error("Invalid user.");
+  async assertExcelAllowed(
+    workspace: BusinessWorkspace,
+    operation: "import" | "export",
+  ) {
+    await verifyExcelWorkspace(workspace, "CUSTOMERS");
+
+    const { businessId, ownerId } = assertCustomerWorkspace(workspace);
+
+    const settings = await SettingsRepository.findProductSettingsByBusinessId(
+      businessId,
+      ownerId,
+    );
+
+    if (!settings) {
+      throw new ApiError(403, "Settings not found for the selected business.");
     }
 
-    const customerCodes = rows
-      .map((row) => row.customerCode)
-      .filter((code): code is string => Boolean(code));
+    const allowed =
+      operation === "import"
+        ? settings.dataManagement?.allowImport
+        : settings.dataManagement?.allowExport;
 
-    const mobiles = rows
-      .map((row) => row.mobile)
-      .filter((mobile): mobile is string => Boolean(mobile));
+    if (allowed !== true) {
+      throw new ApiError(
+        403,
+        `Customer Excel ${operation} is disabled for this business.`,
+      );
+    }
+  }
 
+  async exportExcel(workspace: BusinessWorkspace) {
+    await this.assertExcelAllowed(workspace, "export");
+    return CustomerRepository.findAllForExport(workspace.businessId);
+  }
+
+  async bulkImport(rows: CustomerExcelRow[], workspace: BusinessWorkspace) {
+    const { userId, businessId } = assertCustomerWorkspace(workspace);
+    await this.assertExcelAllowed(workspace, "import");
     const [existingCustomers, existingMobiles] = await Promise.all([
-      CustomerRepository.findByCodes(customerCodes),
-      CustomerRepository.findByMobiles(mobiles),
+      CustomerRepository.findByCodes(
+        rows.map((row) => normalizeCode(row.customerCode)).filter(Boolean),
+        businessId,
+      ),
+      CustomerRepository.findByMobiles(
+        rows.map((row) => row.mobile).filter(Boolean),
+        businessId,
+      ),
     ]);
-
-    const existingCodes = new Set(
-      existingCustomers.map((customer) => customer.customerCode),
-    );
-
-    const existingMobileNumbers = new Set(
-      existingMobiles.map((customer) => customer.mobile),
-    );
-
-    const customers: Partial<ICustomer>[] = [];
-
-    const errors: {
-      row: number;
-      field: string;
-      message: string;
-    }[] = [];
-
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-
-      // Duplicate customer code
-      if (existingCodes.has(row.customerCode)) {
+    const codes = new Set(existingCustomers.map((row) => row.customerCode));
+    const mobiles = new Set(existingMobiles.map((row) => row.mobile));
+    const errors: { row: number; field: string; message: string }[] = [];
+    let imported = 0;
+    for (const [index, row] of rows.entries()) {
+      const customerCode = normalizeCode(row.customerCode);
+      const parsed = createCustomerSchema.safeParse({ ...row, customerCode });
+      if (!customerCode) {
         errors.push({
           row: index + 2,
           field: "customerCode",
-          message: `Customer code '${row.customerCode}' already exists.`,
+          message: "Customer Code is required.",
         });
-
         continue;
       }
-
-      // Duplicate mobile
-      if (row.mobile && existingMobileNumbers.has(row.mobile)) {
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) {
+          errors.push({
+            row: index + 2,
+            field: String(issue.path[0] ?? "row"),
+            message: issue.message,
+          });
+        }
+        continue;
+      }
+      const validated = parsed.data;
+      if (!validated.isActive && validated.openingBalance > 0) {
+        errors.push({
+          row: index + 2,
+          field: "isActive",
+          message: "A customer with outstanding due must remain active.",
+        });
+        continue;
+      }
+      if (codes.has(customerCode)) {
+        errors.push({
+          row: index + 2,
+          field: "customerCode",
+          message: `Customer code '${customerCode}' already exists.`,
+        });
+        continue;
+      }
+      if (mobiles.has(validated.mobile)) {
         errors.push({
           row: index + 2,
           field: "mobile",
-          message: `Mobile '${row.mobile}' already exists.`,
+          message: "Mobile already exists in this business.",
         });
-
         continue;
       }
-
-      // Prevent duplicates inside the same Excel file
-      existingCodes.add(row.customerCode);
-      if (row.mobile) {
-        existingMobileNumbers.add(row.mobile);
+      try {
+        // Individual insert results make successful/skipped row counts accurate.
+        await CustomerRepository.create(
+          { ...validated, customerCode, createdBy: new Types.ObjectId(userId) },
+          businessId,
+        );
+        codes.add(customerCode);
+        mobiles.add(validated.mobile);
+        imported++;
+      } catch (error) {
+        if (!duplicateKey(error)) {
+          // Other database failures must stop import rather than hide uncertainty.
+          throw new Error(
+            `Customer import interrupted after ${imported} confirmed insert(s). Check existing rows before retrying.`,
+          );
+        }
+        errors.push({
+          row: index + 2,
+          field: duplicateMobile(error) ? "mobile" : "customerCode",
+          message: duplicateMobile(error)
+            ? "Mobile already exists in this business."
+            : "Duplicate customer code.",
+        });
       }
-
-      customers.push({
-        customerCode: row.customerCode,
-        name: row.name,
-
-        mobile: row.mobile,
-        alternateMobile: row.alternateMobile,
-
-        email: row.email,
-
-        gstNo: row.gstNo,
-
-        address: row.address,
-        city: row.city,
-        state: row.state,
-        pinCode: row.pinCode,
-
-        openingBalance: row.openingBalance,
-
-        notes: row.notes,
-
-        isActive: row.isActive,
-
-        createdBy: new Types.ObjectId(userId),
-      });
     }
-    if (customers.length > 0) {
-      await CustomerRepository.bulkCreate(customers);
-    }
-
     return {
       success: errors.length === 0,
-
       total: rows.length,
-
-      imported: customers.length,
-
-      skipped: rows.length - customers.length,
-
+      imported,
+      skipped: rows.length - imported,
       errors,
     };
   }
 }
-
 export default new CustomerService();

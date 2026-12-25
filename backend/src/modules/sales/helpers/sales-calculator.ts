@@ -1,71 +1,43 @@
+import { calculateSaleItem } from "./sale-item-calculator.js";
+import { toCents, safeSum } from "./sales-money.js";
 export interface SaleCalculationItem {
   quantity: number;
-
   purchasePrice: number;
-
   sellingPrice: number;
-
   discount: number;
-
   tax: number;
-
   total: number;
 }
-
 export interface SaleCalculationInput {
   items: SaleCalculationItem[];
-
   discount: number;
 }
-
 export interface SaleCalculationResult {
   subtotal: number;
-
   discount: number;
-
   taxAmount: number;
-
   grandTotal: number;
-
   totalProfit: number;
 }
-
 export function calculateSaleTotals(
   sale: SaleCalculationInput,
 ): SaleCalculationResult {
-  let subtotal = 0;
-
-  let taxAmount = 0;
-
-  let totalProfit = 0;
-
-  for (const item of sale.items) {
-    const itemSubtotal = item.quantity * item.sellingPrice;
-
-    const itemDiscount = item.discount;
-
-    const taxableAmount = itemSubtotal - itemDiscount;
-
-    const itemTax = (taxableAmount * item.tax) / 100;
-
-    subtotal += taxableAmount;
-
-    taxAmount += itemTax;
-
-    totalProfit += (item.sellingPrice - item.purchasePrice) * item.quantity;
-  }
-
-  const grandTotal = subtotal - sale.discount + taxAmount;
-
+  const calculated = sale.items.map(calculateSaleItem);
+  const subtotal = safeSum(calculated.map((x) => toCents(x.taxableAmount)));
+  const taxAmount = safeSum(calculated.map((x) => toCents(x.taxAmount)));
+  const discount = toCents(sale.discount);
+  if (discount > subtotal)
+    throw new Error("Invoice discount exceeds subtotal.");
+  const grandTotal = safeSum([subtotal, taxAmount, -discount]);
+  const totalProfit = safeSum(
+    calculated.map((x) => Math.round(x.profit * 100)).concat(-discount),
+  );
+  // Preserve existing exclusive-GST rule: invoice discount is deducted after item tax.
   return {
-    subtotal,
-
-    discount: sale.discount,
-
-    taxAmount,
-
-    grandTotal,
-
-    totalProfit,
+    subtotal: subtotal / 100,
+    discount: discount / 100,
+    taxAmount: taxAmount / 100,
+    grandTotal: grandTotal / 100,
+    totalProfit: totalProfit / 100,
   };
 }

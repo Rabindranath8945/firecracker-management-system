@@ -75,6 +75,8 @@ export interface ISecurity extends Document {
   requireSecurityForSensitiveActions: boolean;
 
   pinHash: string;
+  pinAttempts?: number;
+  pinAttemptUntil?: Date | null;
 
   devices: IDevice[];
 

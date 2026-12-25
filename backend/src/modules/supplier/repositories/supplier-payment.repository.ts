@@ -152,7 +152,7 @@ class SupplierPaymentRepository {
     return SupplierPayment.findOneAndUpdate(
       { ...this.scope(businessId), _id: id, isActive: true },
       { $set: changes },
-      { session, new: true, runValidators: true },
+      { session, returnDocument: "after", runValidators: true },
     );
   }
 
@@ -171,7 +171,7 @@ class SupplierPaymentRepository {
       {
         $set: { isActive: false, updatedBy: new Types.ObjectId(userId) },
       },
-      { session, new: true, runValidators: true },
+      { session, returnDocument: "after", runValidators: true },
     );
   }
 }

@@ -722,7 +722,7 @@ class ProductRepository {
       update,
 
       {
-        new: true,
+        returnDocument: "after",
 
         runValidators: true,
       },
@@ -765,7 +765,7 @@ class ProductRepository {
       },
 
       {
-        new: true,
+        returnDocument: "after",
 
         session,
       },
@@ -804,7 +804,7 @@ class ProductRepository {
       },
 
       {
-        new: true,
+        returnDocument: "after",
 
         session,
       },
@@ -844,7 +844,7 @@ class ProductRepository {
       },
 
       {
-        new: true,
+        returnDocument: "after",
 
         runValidators: true,
       },
@@ -1063,7 +1063,7 @@ class ProductRepository {
       data,
 
       {
-        new: true,
+        returnDocument: "after",
 
         runValidators: true,
       },
@@ -1113,7 +1113,7 @@ class ProductRepository {
       },
 
       {
-        new: true,
+        returnDocument: "after",
 
         session,
       },
@@ -1150,7 +1150,7 @@ class ProductRepository {
       },
 
       {
-        new: true,
+        returnDocument: "after",
 
         session,
       },

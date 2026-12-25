@@ -1,458 +1,191 @@
-import { Request, Response } from "express";
-
-import SettingsService from "../services/settings.service.js";
-
-class SettingsController {
-  private getId = (req: Request): string => {
-    return String(req.params.id);
-  };
-
-  private handleError = (res: Response, error: unknown, message: string) => {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : message,
-    });
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Get Settings                                                           */
-  /* ---------------------------------------------------------------------- */
-
-  get = async (_req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.get();
-
-      return res.json({
-        success: true,
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to fetch settings.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Business                                                               */
-  /* ---------------------------------------------------------------------- */
-
-  updateBusiness = async (req: Request, res: Response): Promise<Response> => {
-    try {
-      if (!req.user?.userId) {
-        return res.status(401).json({
-          success: false,
-          message: "Unauthorized",
-        });
-      }
-
-      const settings = await SettingsService.updateBusiness(
-        req.user.userId,
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "Business settings updated successfully.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(
-        res,
-        error,
-        "Failed to update business settings.",
-      );
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Users                                                                  */
-  /* ---------------------------------------------------------------------- */
-
-  updateUsers = async (req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.updateUsers(
-        this.getId(req),
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "User settings updated.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to update user settings.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Payment                                                                */
-  /* ---------------------------------------------------------------------- */
-
-  updatePayment = async (req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.updatePayment(
-        this.getId(req),
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "Payment settings updated.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to update payment settings.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Invoice                                                                */
-  /* ---------------------------------------------------------------------- */
-
-  updateInvoice = async (req: Request, res: Response): Promise<Response> => {
-    try {
-      const userId = req.user?.userId;
-
-      if (!userId) {
-        return res.status(401).json({
-          success: false,
-          message: "Authenticated user not found.",
-        });
-      }
-
-      const settings = await SettingsService.updateInvoice(userId, req.body);
-
-      return res.json({
-        success: true,
-        message: "Invoice settings updated successfully.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to update invoice settings.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Tax                                                                    */
-  /* ---------------------------------------------------------------------- */
-
-  updateTax = async (req: Request, res: Response): Promise<Response> => {
-    try {
-      const userId = req.user?.userId;
-
-      if (!userId) {
-        return res.status(401).json({
-          success: false,
-          message: "Unauthorized",
-        });
-      }
-
-      const settings = await SettingsService.updateTax(userId, req.body);
-
-      return res.json({
-        success: true,
-        message: "Tax settings updated successfully.",
-        data: settings.tax,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to update tax settings.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Numbering                                                              */
-  /* ---------------------------------------------------------------------- */
-
-  updateNumbering = async (req: Request, res: Response): Promise<Response> => {
-    try {
-      const userId = req.user?.userId;
-
-      if (!userId) {
-        return res.status(401).json({
-          success: false,
-          message: "Unauthorized",
-        });
-      }
-
-      const settings = await SettingsService.updateNumbering(userId, req.body);
-
-      return res.json({
-        success: true,
-        message: "Number series updated successfully.",
-        data: settings.numbering,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to update number series.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Data Management                                                        */
-  /* ---------------------------------------------------------------------- */
-
-  updateDataManagement = async (req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.updateDataManagement(
-        this.getId(req),
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "Data management updated.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to update data management.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Notification                                                           */
-  /* ---------------------------------------------------------------------- */
-
-  updateNotification = async (req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.updateNotification(
-        this.getId(req),
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "Notification settings updated.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(
-        res,
-        error,
-        "Failed to update notification settings.",
-      );
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Appearance                                                             */
-  /* ---------------------------------------------------------------------- */
-
-  updateAppearance = async (req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.updateAppearance(
-        this.getId(req),
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "Appearance settings updated.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(
-        res,
-        error,
-        "Failed to update appearance settings.",
-      );
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* System                                                                 */
-  /* ---------------------------------------------------------------------- */
-
-  updateSystem = async (req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.updateSystem(
-        this.getId(req),
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "System settings updated.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to update system settings.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Security                                                               */
-  /* ---------------------------------------------------------------------- */
-
-  updateSecurity = async (req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.updateSecurity(
-        this.getId(req),
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "Security settings updated.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(
-        res,
-        error,
-        "Failed to update security settings.",
-      );
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* About                                                                  */
-  /* ---------------------------------------------------------------------- */
-
-  updateAbout = async (req: Request, res: Response) => {
-    try {
-      const settings = await SettingsService.updateAbout(
-        this.getId(req),
-        req.body,
-      );
-
-      return res.json({
-        success: true,
-        message: "About settings updated.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to update about settings.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Logo                                                                   */
-  /* ---------------------------------------------------------------------- */
-
-  updateLogo = async (req: Request, res: Response) => {
-    try {
-      if (!req.file) {
-        return res.status(400).json({
-          success: false,
-          message: "Please upload a logo.",
-        });
-      }
-
-      const settings = await SettingsService.updateLogo(
-        this.getId(req),
-        `/uploads/${req.file.filename}`,
-      );
-
-      return res.json({
-        success: true,
-        message: "Business logo updated successfully.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to upload business logo.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Payment QR                                                             */
-  /* ---------------------------------------------------------------------- */
-
-  updatePaymentQr = async (req: Request, res: Response) => {
-    try {
-      if (!req.file) {
-        return res.status(400).json({
-          success: false,
-          message: "Please upload a payment QR.",
-        });
-      }
-
-      const settings = await SettingsService.updatePaymentQr(
-        this.getId(req),
-        `/uploads/${req.file.filename}`,
-      );
-
-      return res.json({
-        success: true,
-        message: "Payment QR uploaded successfully.",
-        data: settings,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to upload payment QR.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Generate Payment QR                                                    */
-  /* ---------------------------------------------------------------------- */
-
-  paymentQr = async (req: Request, res: Response) => {
-    try {
-      const amount = Number(req.query.amount);
-
-      if (Number.isNaN(amount) || amount <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid payment amount.",
-        });
-      }
-
-      const payment = await SettingsService.generatePaymentQr(amount);
-
-      return res.json({
-        success: true,
-        data: payment,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to generate payment QR.");
-    }
-  };
-
-  /* ---------------------------------------------------------------------- */
-  /* Payment Status                                                         */
-  /* ---------------------------------------------------------------------- */
-
-  paymentStatus = async (_req: Request, res: Response) => {
-    try {
-      const status = await SettingsService.getPaymentStatus();
-
-      return res.json({
-        success: true,
-        data: status,
-      });
-    } catch (error) {
-      return this.handleError(res, error, "Failed to fetch payment status.");
-    }
-  };
-
-  async initializeFromUser(req: Request, res: Response) {
-    try {
-      if (!req.user) {
-        return res.status(401).json({
-          success: false,
-          message: "Unauthorized",
-        });
-      }
-
-      const settings = await SettingsService.initializeForUser(req.user.userId);
-
-      return res.status(200).json({
-        success: true,
-        message: "Settings initialized successfully.",
-        data: settings,
-      });
-    } catch (error) {
-      console.error("Failed to initialize settings:", error);
-
-      return res.status(500).json({
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to initialize settings.",
-      });
-    }
+import type { Request, Response } from "express";
+import sharp from "sharp";
+import { readFile } from "node:fs/promises";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import SettingsService, {
+  type SettingsSection,
+} from "../services/settings.service.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+
+function workspaceFor(req: Request, res: Response): BusinessWorkspace | null {
+  if (!req.user?.userId) {
+    res.status(401).json({ success: false, message: "Unauthorized" });
+    return null;
   }
+  const workspace = res.locals.businessWorkspace as
+    | BusinessWorkspace
+    | undefined;
+  if (!workspace || workspace.userId !== req.user.userId) {
+    res
+      .status(403)
+      .json({ success: false, message: "Business access denied." });
+    return null;
+  }
+  return workspace;
 }
 
+async function imageData(file: Express.Multer.File): Promise<string> {
+  const input =
+    file.buffer ?? (file.path ? await readFile(file.path) : undefined);
+  if (!input || input.length === 0 || input.length > 5 * 1024 * 1024)
+    throw new Error("Please upload an image no larger than 5 MB.");
+  // Decode only raster inputs and re-encode to a safe PNG; do not store an
+  // untrusted original URL or markup. Handle both memory and disk uploads.
+  const image = sharp(input, { limitInputPixels: 16_000_000 });
+  const metadata = await image.metadata();
+  if (!metadata.format || !["png", "jpeg", "webp"].includes(metadata.format))
+    throw new Error("Use a PNG, JPEG or WebP image.");
+  const result = await image
+    .resize({
+      width: 1024,
+      height: 1024,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .png()
+    .toBuffer();
+  if (result.length > 2 * 1024 * 1024)
+    throw new Error("Processed image exceeds 2 MB.");
+  return "data:image/png;base64," + result.toString("base64");
+}
+class SettingsController {
+  get = async (req: Request, res: Response) => {
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    return res.json({
+      success: true,
+      data: await SettingsService.get(workspace),
+    });
+  };
+  private update =
+    (section: SettingsSection, message: string) =>
+    async (req: Request, res: Response) => {
+      const workspace = workspaceFor(req, res);
+      if (!workspace) return;
+      const data = await SettingsService.updateSection(
+        section,
+        req.body,
+        workspace,
+      );
+      return res.json({ success: true, message, data });
+    };
+  updateBusiness = this.update(
+    "business",
+    "Business settings updated successfully.",
+  );
+  updateUsers = this.update("users", "User settings updated.");
+  updatePayment = this.update("payment", "Payment settings updated.");
+  updateInvoice = this.update(
+    "invoice",
+    "Invoice settings updated successfully.",
+  );
+  updateTax = this.update("tax", "Tax settings updated successfully.");
+  updateNumbering = this.update(
+    "numbering",
+    "Numbering settings updated successfully.",
+  );
+  updateDataManagement = this.update(
+    "dataManagement",
+    "Data management settings updated.",
+  );
+  updateNotification = this.update(
+    "notification",
+    "Notification settings updated.",
+  );
+  updateAppearance = this.update("appearance", "Appearance settings updated.");
+  updateSystem = this.update("system", "System settings updated.");
+  updateSecurity = this.update("security", "Security settings updated.");
+  updateAbout = this.update("about", "About settings updated.");
+
+  updateLogo = async (req: Request, res: Response) => {
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    if (!req.file)
+      return res
+        .status(400)
+        .json({ success: false, message: "Please upload a logo." });
+    const verifiedImage = await imageData(req.file);
+    // Preserve the existing upload URL contract when the shared storage
+    // produces a disk file under the public uploads directory.
+    let logo = verifiedImage;
+    if (req.file.path) {
+      const relativePath = relative(resolve("uploads"), resolve(req.file.path));
+      if (
+        relativePath &&
+        !relativePath.startsWith("..") &&
+        !isAbsolute(relativePath) &&
+        [".png", ".jpg", ".jpeg", ".webp"].includes(
+          extname(relativePath).toLowerCase(),
+        )
+      ) {
+        logo =
+          "/uploads/" +
+          relativePath.split(sep).map(encodeURIComponent).join("/");
+      }
+    }
+    const data = await SettingsService.updateLogo(logo, workspace);
+    return res.json({
+      success: true,
+      message: "Business logo updated successfully.",
+      data,
+    });
+  };
+  updatePaymentQr = async (req: Request, res: Response) => {
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    if (!req.file)
+      return res
+        .status(400)
+        .json({ success: false, message: "Please upload a payment QR." });
+    const data = await SettingsService.updatePaymentQr(
+      await imageData(req.file),
+      workspace,
+    );
+    return res.json({
+      success: true,
+      message: "Payment QR uploaded successfully.",
+      data,
+    });
+  };
+  paymentQr = async (req: Request, res: Response) => {
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    if (
+      typeof req.query.amount !== "string" ||
+      !/^\d+(?:\.\d{1,2})?$/.test(req.query.amount)
+    )
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid payment amount." });
+    const amount = Number(req.query.amount);
+    if (!Number.isFinite(amount) || amount <= 0)
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid payment amount." });
+    return res.json({
+      success: true,
+      data: await SettingsService.generatePaymentQr(amount, workspace),
+    });
+  };
+  paymentStatus = async (req: Request, res: Response) => {
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    return res.json({
+      success: true,
+      data: await SettingsService.getPaymentStatus(workspace),
+    });
+  };
+  initializeFromUser = async (req: Request, res: Response) => {
+    const workspace = workspaceFor(req, res);
+    if (!workspace) return;
+    const data = await SettingsService.initializeForWorkspace(workspace);
+    return res
+      .status(200)
+      .json({
+        success: true,
+        message: "Settings initialized successfully.",
+        data,
+      });
+  };
+}
 export default new SettingsController();

@@ -1,3 +1,4 @@
+import { parseOptionalExcelMoney } from "../../../common/excel/utils/excel-money.js";
 import type { SupplierExcelRow } from "../../../common/excel/types/supplier-excel-row.types.js";
 const optionalText = (value: unknown) =>
   value == null || String(value).trim() === ""
@@ -27,7 +28,7 @@ export function transformSupplierRows(
       city: optionalText(row.city),
       state: optionalText(row.state),
       pinCode: optionalText(row.pinCode),
-      openingBalance: Number(row.openingBalance ?? 0),
+      openingBalance: parseOptionalExcelMoney(row.openingBalance),
       notes: optionalText(row.notes),
       isActive: status === "active" || status === "true" || status === "",
     };

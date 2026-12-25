@@ -1,6 +1,8 @@
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
+import { ensureOwnedBusinessSettings } from "../../settings/helpers/settings-initialization.js";
 
 import BusinessRepository from "../repositories/business.repository.js";
+import { User } from "../../user/models/user.model.js";
 import UserService from "../../user/services/user.service.js";
 import { ApiError } from "../../../common/errors/ApiErrors.js";
 import { BUSINESS_STATUS } from "../constants/business.constants.js";
@@ -26,24 +28,58 @@ class BusinessService {
 
     const businessId = await this.generateBusinessId();
 
-    const business = await BusinessRepository.create({
-      ...validatedData,
-
-      // IBusiness expects ObjectId
-      owner: new Types.ObjectId(ownerId),
-
-      // IBusiness expects ObjectId
-      createdBy: new Types.ObjectId(ownerId),
-
-      businessId,
-
-      status: BUSINESS_STATUS[0],
-
-      isActive: true,
-    });
+    // Commit the business and its settings together. No orphan business if
+    // default configuration fails. Keep the existing authorized current-
+    // business selection workflow after commit.
+    const session = await mongoose.startSession();
+    let business: IBusiness;
+    try {
+      const created = await session.withTransaction(
+        async () => {
+          const owner = await User.findOneAndUpdate(
+            {
+              _id: ownerId,
+              owner: null,
+              role: "OWNER",
+              isActive: true,
+              status: "ACTIVE",
+            },
+            { $inc: { tokenVersion: 1 } },
+            { session },
+          );
+          if (!owner)
+            throw new ApiError(
+              403,
+              "Only an independent owner may create a business.",
+            );
+          const row = await BusinessRepository.create(
+            {
+              ...validatedData,
+              owner: new Types.ObjectId(ownerId),
+              createdBy: new Types.ObjectId(ownerId),
+              businessId,
+              status: BUSINESS_STATUS[0],
+              isActive: true,
+            },
+            session,
+          );
+          await ensureOwnedBusinessSettings(String(row._id), ownerId, session);
+          return row;
+        },
+        {
+          readPreference: "primary",
+          readConcern: { level: "snapshot" },
+          writeConcern: { w: "majority" },
+        },
+      );
+      if (!created) throw new Error("Business creation transaction failed.");
+      business = created;
+    } finally {
+      await session.endSession();
+    }
 
     // Make the newly created business current.
-    await UserService.setCurrentBusiness(ownerId, business._id.toString());
+    await UserService.setCurrentBusiness(ownerId, String(business._id));
 
     return business;
   }

@@ -62,6 +62,11 @@ const allowedOrigins = new Set([
 
 app.use(helmet());
 
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+});
+
 /* ========================================================================== */
 /* CROSS-ORIGIN RESOURCE SHARING                                              */
 /* ========================================================================== */

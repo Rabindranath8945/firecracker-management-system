@@ -3,6 +3,8 @@ import { Document, Types } from "mongoose";
 export type ExpensePaymentMethod = "CASH" | "BANK" | "UPI" | "CARD" | "CHEQUE";
 
 export interface IExpense extends Document {
+  businessId: Types.ObjectId;
+
   expenseNo: string;
 
   title: string;

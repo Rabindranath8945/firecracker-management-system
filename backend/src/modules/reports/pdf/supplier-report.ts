@@ -16,6 +16,7 @@ interface SupplierReportRow {
   totalPurchases: number;
 
   purchaseAmount: number;
+  balance: number;
 }
 
 interface SupplierReportOptions {
@@ -43,6 +44,8 @@ export async function generateSupplierReport({
     0,
   );
 
+  const currentDue = rows.reduce((sum, row) => sum + row.balance, 0);
+
   const options: PdfOptions = {
     title: "Supplier Report",
 
@@ -56,19 +59,19 @@ export async function generateSupplierReport({
       {
         title: "Supplier",
         key: "name",
-        width: 180,
+        width: 135,
       },
 
       {
         title: "Mobile",
         key: "mobile",
-        width: 120,
+        width: 100,
       },
 
       {
         title: "Purchases",
         key: "totalPurchases",
-        width: 90,
+        width: 75,
         align: "right",
       },
 
@@ -78,6 +81,7 @@ export async function generateSupplierReport({
         width: 100,
         align: "right",
       },
+      { title: "Current Due", key: "balance", width: 100, align: "right" },
     ],
 
     rows: rows.map((item) => ({
@@ -88,6 +92,7 @@ export async function generateSupplierReport({
       totalPurchases: Number(item.totalPurchases ?? 0),
 
       purchaseAmount: `Rs. ${Number(item.purchaseAmount ?? 0).toFixed(2)}`,
+      balance: `Rs. ${item.balance.toFixed(2)}`,
     })),
 
     summary: [
@@ -100,6 +105,10 @@ export async function generateSupplierReport({
         label: "Purchase Amount",
         value: `Rs. ${purchaseAmount.toFixed(2)}`,
         highlight: true,
+      },
+      {
+        label: "Current Payable (All Dates)",
+        value: `Rs. ${currentDue.toFixed(2)}`,
       },
     ],
   };

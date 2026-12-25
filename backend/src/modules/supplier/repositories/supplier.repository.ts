@@ -325,7 +325,7 @@ class SupplierRepository {
     return Supplier.findOneAndUpdate(
       { ...scope, _id: id },
       { $set: changes },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
   }
 

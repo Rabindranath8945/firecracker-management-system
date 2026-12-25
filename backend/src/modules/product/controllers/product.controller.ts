@@ -1,3 +1,4 @@
+import { PRODUCT_COLUMN_MAPPING } from "../excel/product-column-mapping.js";
 import type { Request, Response } from "express";
 
 import ProductService, {
@@ -627,41 +628,7 @@ class ProductController {
       const result = await excelService.import<ProductExcelRow>(
         req.file,
 
-        {
-          "Product Code": "productCode",
-
-          "Product Name": "name",
-
-          Category: "category",
-
-          "Sub Category": "subCategory",
-
-          Barcode: "barcode",
-
-          "HSN Code": "hsnCode",
-
-          Brand: "brand",
-
-          Unit: "unit",
-
-          "Purchase Price": "purchasePrice",
-
-          "Selling Price": "sellingPrice",
-
-          "Current Stock": "stock",
-
-          "Minimum Stock": "minimumStock",
-
-          "GST (%)": "tax",
-
-          Status: "status",
-
-          Description: "description",
-
-          "Created At": "createdAt",
-
-          "Updated At": "updatedAt",
-        },
+        PRODUCT_COLUMN_MAPPING,
 
         transformProductRows,
 

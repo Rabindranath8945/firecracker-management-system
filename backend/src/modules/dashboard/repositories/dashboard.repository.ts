@@ -1,423 +1,230 @@
+import { Types } from "mongoose";
 import BusinessModel from "../../business/models/business.model.js";
 import ProductModel from "../../product/models/product.model.js";
 import CustomerModel from "../../customer/models/customer.model.js";
 import SupplierModel from "../../supplier/models/supplier.model.js";
 import SalesModel from "../../sales/models/sales.model.js";
-import type { DashboardData } from "../interfaces/dashboard.interface.js";
+import type { BusinessWorkspace } from "../../business/utils/resolve-business-workspace.js";
+import type {
+  DashboardData,
+  DashboardBusinessInsight,
+} from "../interfaces/dashboard.interface.js";
+import {
+  DASHBOARD_TIME_ZONE,
+  dashboardPeriod,
+  dashboardMoney,
+  summarizeDashboardSales,
+  type DashboardDailySale,
+} from "../helpers/dashboard-period.js";
+
+function dashboardScope(workspace: BusinessWorkspace) {
+  if (
+    !workspace ||
+    !Types.ObjectId.isValid(workspace.businessId) ||
+    !Types.ObjectId.isValid(workspace.ownerId) ||
+    !Types.ObjectId.isValid(workspace.userId)
+  ) {
+    throw new Error("Verified dashboard business workspace required.");
+  }
+  return { businessId: new Types.ObjectId(workspace.businessId) };
+}
 
 class DashboardRepository {
-  async getDashboard(ownerId: string): Promise<DashboardData> {
-    /* ---------------------------------------------------------------------- */
-    /* Dates                                                                  */
-    /* ---------------------------------------------------------------------- */
-
-    const now = new Date();
-
-    const today = new Date(now);
-    today.setHours(0, 0, 0, 0);
-
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    const monthStart = new Date(now);
-    monthStart.setDate(1);
-    monthStart.setHours(0, 0, 0, 0);
-
-    const nextMonth = new Date(monthStart);
-    nextMonth.setMonth(nextMonth.getMonth() + 1);
-
-    const weekStart = new Date(today);
-    weekStart.setDate(weekStart.getDate() - 6);
-
-    /* ---------------------------------------------------------------------- */
-    /* Business                                                               */
-    /* ---------------------------------------------------------------------- */
-
+  async getDashboard(
+    workspace: BusinessWorkspace,
+    now = new Date(),
+  ): Promise<DashboardData> {
+    // Mongoose does not cast aggregation $match values, so use an actual ObjectId.
+    const scope = dashboardScope(workspace);
     const business = await BusinessModel.findOne({
-      owner: ownerId,
-    }).lean();
-
-    /* ---------------------------------------------------------------------- */
-    /* Today's Sales                                                          */
-    /* ---------------------------------------------------------------------- */
-
-    const todaySalesResult = await SalesModel.aggregate([
-      {
-        $match: {
-          saleDate: {
-            $gte: today,
-            $lt: tomorrow,
-          },
-          isActive: true,
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total: {
-            $sum: "$grandTotal",
-          },
-        },
-      },
-    ]);
-
-    const todaySales = Number(todaySalesResult[0]?.total ?? 0);
-
-    /* ---------------------------------------------------------------------- */
-    /* Today's Profit                                                         */
-    /* ---------------------------------------------------------------------- */
-
-    const todayProfitResult = await SalesModel.aggregate([
-      {
-        $match: {
-          saleDate: {
-            $gte: today,
-            $lt: tomorrow,
-          },
-          isActive: true,
-        },
-      },
-      {
-        $unwind: "$items",
-      },
-      {
-        $group: {
-          _id: null,
-          total: {
-            $sum: "$items.profit",
-          },
-        },
-      },
-    ]);
-
-    const todayProfit = Number(todayProfitResult[0]?.total ?? 0);
-
-    /* ---------------------------------------------------------------------- */
-    /* Monthly Revenue                                                        */
-    /* ---------------------------------------------------------------------- */
-
-    const monthlyRevenueResult = await SalesModel.aggregate([
-      {
-        $match: {
-          saleDate: {
-            $gte: monthStart,
-            $lt: nextMonth,
-          },
-          isActive: true,
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total: {
-            $sum: "$grandTotal",
-          },
-        },
-      },
-    ]);
-
-    const monthlyRevenue = Number(monthlyRevenueResult[0]?.total ?? 0);
-
-    /* ---------------------------------------------------------------------- */
-    /* Outstanding Customer Payments                                         */
-    /* ---------------------------------------------------------------------- */
-
-    const outstandingPaymentsResult = await SalesModel.aggregate([
-      {
-        $match: {
-          dueAmount: {
-            $gt: 0,
-          },
-          isActive: true,
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total: {
-            $sum: "$dueAmount",
-          },
-        },
-      },
-    ]);
-
-    const outstandingPayments = Number(
-      outstandingPaymentsResult[0]?.total ?? 0,
-    );
-
-    /* ---------------------------------------------------------------------- */
-    /* Weekly Sales                                                           */
-    /* ---------------------------------------------------------------------- */
-
-    const weeklySalesResult = await SalesModel.aggregate([
-      {
-        $match: {
-          saleDate: {
-            $gte: weekStart,
-            $lt: tomorrow,
-          },
-          isActive: true,
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total: {
-            $sum: "$grandTotal",
-          },
-        },
-      },
-    ]);
-
-    const weeklySales = Number(weeklySalesResult[0]?.total ?? 0);
-
-    /* ---------------------------------------------------------------------- */
-    /* Sales Growth                                                           */
-    /* ---------------------------------------------------------------------- */
-
-    const previousWeekStart = new Date(weekStart);
-    previousWeekStart.setDate(previousWeekStart.getDate() - 7);
-
-    const previousWeekSalesResult = await SalesModel.aggregate([
-      {
-        $match: {
-          saleDate: {
-            $gte: previousWeekStart,
-            $lt: weekStart,
-          },
-          isActive: true,
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total: {
-            $sum: "$grandTotal",
-          },
-        },
-      },
-    ]);
-
-    const previousWeekSales = Number(previousWeekSalesResult[0]?.total ?? 0);
-
-    const salesGrowth =
-      previousWeekSales === 0
-        ? weeklySales > 0
-          ? 100
-          : 0
-        : ((weeklySales - previousWeekSales) / previousWeekSales) * 100;
-
-    /* ---------------------------------------------------------------------- */
-    /* Low Stock                                                              */
-    /* ---------------------------------------------------------------------- */
-
-    const lowStock = await ProductModel.countDocuments({
-      $expr: {
-        $lte: ["$stock", "$minimumStock"],
-      },
+      _id: scope.businessId,
+      owner: new Types.ObjectId(workspace.ownerId),
       isActive: true,
-    });
-
-    const lowStockProductsRaw = await ProductModel.find({
-      $expr: {
-        $lte: ["$stock", "$minimumStock"],
-      },
-      isActive: true,
+      status: "ACTIVE",
     })
-      .select("_id name stock minimumStock")
-      .sort({
-        stock: 1,
-      })
-      .limit(5)
-      .lean();
+      .select("name businessId")
+      .lean()
+      .exec();
+    if (!business) throw new Error("Active dashboard business not found.");
 
+    const period = dashboardPeriod(now);
+    const active = { ...scope, isActive: true };
+    const activeProducts = { ...active, isDeleted: false };
+    const lowStockFilter = {
+      ...activeProducts,
+      $expr: { $lte: ["$stock", "$minimumStock"] },
+    };
+
+    const [
+      dailySales,
+      customerBalances,
+      totalProducts,
+      totalCustomers,
+      totalSuppliers,
+      totalSales,
+      lowStock,
+      lowStockProductsRaw,
+      recentSales,
+    ] = await Promise.all([
+      SalesModel.aggregate<DashboardDailySale>([
+        {
+          $match: {
+            ...active,
+            saleDate: { $gte: period.rangeStart, $lt: period.tomorrow },
+          },
+        },
+        // Gross profit before expenses or overheads: billed amount excluding
+        // GST, less original line-item costs. Uses snapshot costs, neither the
+        // current product cost nor legacy profit fields that omitted discounts.
+        {
+          $project: {
+            day: {
+              $dateToString: {
+                format: "%Y-%m-%d",
+                date: "$saleDate",
+                timezone: DASHBOARD_TIME_ZONE,
+              },
+            },
+            sales: "$grandTotal",
+            profit: {
+              $subtract: [
+                { $subtract: ["$grandTotal", "$taxAmount"] },
+                {
+                  $reduce: {
+                    input: "$items",
+                    initialValue: 0,
+                    in: {
+                      $add: [
+                        "$$value",
+                        {
+                          $round: [
+                            {
+                              $multiply: [
+                                "$$this.quantity",
+                                "$$this.purchasePrice",
+                              ],
+                            },
+                            2,
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+        {
+          $group: {
+            _id: "$day",
+            sales: { $sum: "$sales" },
+            profit: { $sum: "$profit" },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ]).exec(),
+      // openingBalance is the current running receivable in this ERP.
+      // Do not sum historical sale dues or subtract payment history again.
+      // Include positive balances even for inactive customers.
+      CustomerModel.aggregate<{ total: number }>([
+        { $match: { ...scope, openingBalance: { $gt: 0 } } },
+        { $group: { _id: null, total: { $sum: "$openingBalance" } } },
+      ]).exec(),
+      ProductModel.countDocuments(activeProducts).exec(),
+      CustomerModel.countDocuments(active).exec(),
+      SupplierModel.countDocuments(active).exec(),
+      SalesModel.countDocuments(active).exec(),
+      ProductModel.countDocuments(lowStockFilter).exec(),
+      ProductModel.find(lowStockFilter)
+        .select("_id name stock minimumStock")
+        .sort({ stock: 1, name: 1, _id: 1 })
+        .limit(5)
+        .lean()
+        .exec(),
+      SalesModel.find(active)
+        .select("_id saleNo invoiceNo grandTotal createdAt")
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(5)
+        .lean()
+        .exec(),
+    ]);
+
+    const metrics = summarizeDashboardSales(dailySales, now);
+    const outstandingPayments = dashboardMoney(
+      Number(customerBalances[0]?.total ?? 0),
+    );
     const lowStockProducts = lowStockProductsRaw.map((product) => ({
       id: product._id.toString(),
       name: product.name,
       stock: Number(product.stock ?? 0),
       minStock: Number(product.minimumStock ?? 0),
     }));
-
-    /* ---------------------------------------------------------------------- */
-    /* Sales Chart                                                            */
-    /* ---------------------------------------------------------------------- */
-
-    const salesChartRaw = await SalesModel.aggregate([
-      {
-        $match: {
-          saleDate: {
-            $gte: weekStart,
-            $lt: tomorrow,
-          },
-          isActive: true,
-        },
-      },
-      {
-        $group: {
-          _id: {
-            $dateToString: {
-              format: "%d %b",
-              date: "$saleDate",
-            },
-          },
-          sales: {
-            $sum: "$grandTotal",
-          },
-        },
-      },
-      {
-        $sort: {
-          _id: 1,
-        },
-      },
-    ]);
-
-    const salesChart = salesChartRaw.map((item) => ({
-      day: item._id,
-      sales: Number(item.sales ?? 0),
-    }));
-
-    /* ---------------------------------------------------------------------- */
-    /* Recent Activities                                                      */
-    /* ---------------------------------------------------------------------- */
-
-    const recentSales = await SalesModel.find({
-      isActive: true,
-    })
-      .sort({
-        createdAt: -1,
-      })
-      .limit(5)
-      .lean();
-
     const recentActivities = recentSales.map((sale) => ({
       id: sale._id.toString(),
-
       title: "Sale Completed",
-
       subtitle: sale.invoiceNo || sale.saleNo || "Sale",
-
-      value: `₹${Number(sale.grandTotal ?? 0).toLocaleString("en-IN")}`,
-
+      value:
+        "₹" +
+        dashboardMoney(Number(sale.grandTotal)).toLocaleString("en-IN", {
+          maximumFractionDigits: 2,
+        }),
       time: new Date(sale.createdAt).toLocaleString("en-IN", {
         day: "2-digit",
         month: "short",
         hour: "2-digit",
         minute: "2-digit",
+        timeZone: DASHBOARD_TIME_ZONE,
       }),
-
       type: "SALE" as const,
     }));
-
-    /* ---------------------------------------------------------------------- */
-    /* Insights                                                               */
-    /* ---------------------------------------------------------------------- */
-
-    const insights: {
-      id: string;
-      title: string;
-      description: string;
-      type: "SUCCESS" | "WARNING" | "BEST_SELLER" | "SUGGESTION";
-    }[] = [];
-
-    if (todaySales > 0) {
+    const insights: DashboardBusinessInsight[] = [];
+    const rupees = (value: number) =>
+      "₹" + value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    if (metrics.todaySales > 0)
       insights.push({
         id: "today-sales",
         title: "Today's Sales",
-        description: `Today's sales reached ₹${todaySales.toLocaleString(
-          "en-IN",
-        )}.`,
+        description:
+          "Today's sales reached " + rupees(metrics.todaySales) + ".",
         type: "SUCCESS",
       });
-    }
-
-    if (lowStock > 0) {
+    if (lowStock > 0)
       insights.push({
         id: "low-stock",
         title: "Low Stock Alert",
-        description: `${lowStock} products need restocking.`,
+        description: lowStock + " products need restocking.",
         type: "WARNING",
       });
-    }
-
-    if (outstandingPayments > 0) {
+    if (outstandingPayments > 0)
       insights.push({
         id: "outstanding",
         title: "Outstanding Payments",
-        description: `₹${outstandingPayments.toLocaleString(
-          "en-IN",
-        )} is pending collection.`,
+        description: rupees(outstandingPayments) + " is pending collection.",
         type: "SUGGESTION",
       });
-    }
-
-    if (monthlyRevenue > 0) {
+    if (metrics.monthlyRevenue > 0)
       insights.push({
         id: "monthly-revenue",
         title: "Monthly Revenue",
-        description: `Monthly revenue is ₹${monthlyRevenue.toLocaleString(
-          "en-IN",
-        )}.`,
-        type: "BEST_SELLER",
+        description:
+          "Monthly billed sales are " + rupees(metrics.monthlyRevenue) + ".",
+        type: "SUGGESTION",
       });
-    }
-
-    /* ---------------------------------------------------------------------- */
-    /* Counts                                                                 */
-    /* ---------------------------------------------------------------------- */
-
-    const [totalProducts, totalCustomers, totalSuppliers, totalSales] =
-      await Promise.all([
-        ProductModel.countDocuments({
-          isActive: true,
-        }),
-
-        CustomerModel.countDocuments({
-          isActive: true,
-        }),
-
-        SupplierModel.countDocuments({
-          isActive: true,
-        }),
-
-        SalesModel.countDocuments({
-          isActive: true,
-        }),
-      ]);
-
-    /* ---------------------------------------------------------------------- */
-    /* Return                                                                 */
-    /* ---------------------------------------------------------------------- */
 
     return {
-      business,
-
+      business: { name: business.name, businessId: business.businessId },
+      ...metrics,
       totalProducts,
       totalCustomers,
       totalSuppliers,
       totalSales,
-
-      todaySales,
-      todayProfit,
-
-      monthlyRevenue,
-
       outstandingPayments,
-
-      weeklySales,
-      salesGrowth,
-
       lowStock,
-
-      salesChart,
-
       lowStockProducts,
-
       recentActivities,
-
       insights,
     };
   }
 }
-
 export default new DashboardRepository();

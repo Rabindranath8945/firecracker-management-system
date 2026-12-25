@@ -50,6 +50,8 @@ const securitySchema = new Schema<ISecurity>(
       default: "",
     },
 
+    pinAttempts: { type: Number },
+    pinAttemptUntil: { type: Date },
     devices: {
       type: [deviceSchema],
       default: [],

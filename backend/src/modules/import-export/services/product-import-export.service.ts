@@ -1,3 +1,4 @@
+import { PRODUCT_COLUMN_MAPPING } from "../../product/excel/product-column-mapping.js";
 import type { Express } from "express";
 
 import ProductService from "../../product/services/product.service.js";
@@ -140,24 +141,6 @@ const PRODUCT_COLUMNS: ExcelColumn[] = [
 /* ========================================================================== */
 /* IMPORT COLUMN MAPPING                                                      */
 /* ========================================================================== */
-
-const PRODUCT_COLUMN_MAPPING: Record<string, string> = {
-  productCode: "productCode",
-  name: "name",
-  barcode: "barcode",
-  category: "category",
-  subCategory: "subCategory",
-  purchasePrice: "purchasePrice",
-  sellingPrice: "sellingPrice",
-  stock: "stock",
-  minimumStock: "minimumStock",
-  unit: "unit",
-  brand: "brand",
-  hsnCode: "hsnCode",
-  tax: "tax",
-  description: "description",
-  isActive: "isActive",
-};
 
 /* ========================================================================== */
 /* SERVICE                                                                    */

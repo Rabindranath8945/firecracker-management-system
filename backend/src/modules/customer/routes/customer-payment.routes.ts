@@ -2,9 +2,11 @@ import { Router } from "express";
 
 import CustomerPaymentController from "../controllers/customer-payment.controller.js";
 import { authenticate } from "../../auth/middleware/auth.middleware.js";
+import { requireBusinessWorkspace } from "../../business/middleware/business-workspace.middleware.js";
 import { asyncHandler } from "../../../common/utils/async-handler.js";
 
 const router = Router();
+router.use(authenticate, requireBusinessWorkspace("CUSTOMERS"));
 
 /* -------------------------------------------------------------------------- */
 /* Create Due Payment                                                        */
@@ -12,7 +14,6 @@ const router = Router();
 
 router.post(
   "/:customerId/due-payment",
-  authenticate,
   asyncHandler(CustomerPaymentController.create),
 );
 
@@ -22,7 +23,6 @@ router.post(
 
 router.get(
   "/:customerId/payments",
-  authenticate,
   asyncHandler(CustomerPaymentController.getCustomerPayments),
 );
 
@@ -32,7 +32,6 @@ router.get(
 
 router.get(
   "/:customerId/due",
-  authenticate,
   asyncHandler(CustomerPaymentController.getCustomerDue),
 );
 
