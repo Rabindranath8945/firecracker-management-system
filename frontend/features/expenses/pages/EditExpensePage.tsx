@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+import { expenseService } from "../services/expense.service";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -24,14 +26,11 @@ export default function EditExpensePage({
 
   async function handleSubmit(values: ExpenseFormValues) {
     try {
-      console.log("Update Expense", values);
-
-      // TODO:
-      // await expenseService.update(expenseId, values);
+      await expenseService.update(expenseId, values);
 
       setSuccessOpen(true);
     } catch (error) {
-      console.error("Failed to update expense:", error);
+      toast.error("Expense update failed.");
     }
   }
 

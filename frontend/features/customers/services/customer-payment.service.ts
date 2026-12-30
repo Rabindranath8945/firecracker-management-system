@@ -1,6 +1,7 @@
+import { requireOnlineForm } from "@/libs/offline/v2/online-form-guard";
 import api from "@/lib/api";
 
-export type CustomerPaymentMethod = "CASH" | "UPI" | "CARD" | "BANK";
+export type CustomerPaymentMethod = "CASH" | "UPI";
 
 export interface CreateCustomerPaymentData {
   amount: number;
@@ -12,6 +13,7 @@ export interface CreateCustomerPaymentData {
 
 class CustomerPaymentService {
   async createDuePayment(customerId: string, data: CreateCustomerPaymentData) {
+    requireOnlineForm();
     const response = await api.post(
       `/customer-payments/${customerId}/due-payment`,
       data,

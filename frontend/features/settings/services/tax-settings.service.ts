@@ -23,7 +23,7 @@ interface SettingsResponse {
 interface UpdateTaxResponse {
   success: boolean;
   message: string;
-  data: TaxSettings;
+  data: { tax: TaxSettings };
 }
 
 class TaxSettingsService {
@@ -36,7 +36,7 @@ class TaxSettingsService {
   async updateSettings(tax: TaxSettings): Promise<TaxSettings> {
     const response = await api.patch<UpdateTaxResponse>("/settings/tax", tax);
 
-    return response.data.data;
+    return response.data.data.tax;
   }
 }
 

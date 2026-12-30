@@ -1,29 +1,5 @@
-"use client";
-
-import { syncPendingItems } from "../services/sync.service";
-
-let initialized = false;
-
+// User-initiated synchronization only until local/device acceptance.
+// Do not replay any legacy entries automatically on reconnect.
 export function initializeSyncManager(): () => void {
-  if (initialized || typeof window === "undefined") {
-    return () => {};
-  }
-
-  initialized = true;
-
-  const handleOnline = () => {
-    void syncPendingItems();
-  };
-
-  window.addEventListener("online", handleOnline);
-
-  // Try to sync immediately if internet is available.
-  if (navigator.onLine) {
-    void syncPendingItems();
-  }
-
-  return () => {
-    window.removeEventListener("online", handleOnline);
-    initialized = false;
-  };
+  return () => {};
 }

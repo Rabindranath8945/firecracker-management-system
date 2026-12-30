@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
   CalendarClock,
   Database,
@@ -10,6 +10,11 @@ import {
   Upload,
 } from "lucide-react";
 
+import api from "@/lib/api";
+import {
+  getSection,
+  updateSection,
+} from "../services/phase18-settings.service";
 import { Button } from "@/components/ui/button";
 
 import SettingsFormLayout from "../components/SettingsFormLayout";
@@ -44,11 +49,59 @@ export default function BackupPage() {
   const [settings, setSettings] =
     useState<DataManagementSettings>(DEFAULT_SETTINGS);
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<{
+    createdAt: string;
+    collections: {
+      collection: string;
+      backupRecords: number;
+      currentRecords: number;
+    }[];
+    reason: string;
+  } | null>(null);
+  async function download() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api.get<Blob>("/backup/download", {
+        responseType: "blob",
+      });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "onehub-business-records.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError("Backup download failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function inspectFile(file: File) {
+    setBusy(true);
+    setPreview(null);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const r = await api.post("/backup/restore/preview", form);
+      if (r.data.data.verified !== true || r.data.data.restoreAllowed !== false)
+        throw new Error("Unexpected preview response.");
+      setPreview(r.data.data);
+    } catch {
+      setError("Backup preview failed; no data was restored.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   /* ---------------------------------------------------------------------- */
   /* Load Settings                                                          */
@@ -74,7 +127,8 @@ export default function BackupPage() {
       //
       // setSettings(data);
 
-      setSettings(DEFAULT_SETTINGS);
+      setSettings(await getSection<DataManagementSettings>("dataManagement"));
+      setReady(true);
     } catch (error) {
       console.error("Failed to load backup settings:", error);
 
@@ -128,7 +182,9 @@ export default function BackupPage() {
        * await dataManagementSettingsService.updateSettings(payload);
        */
 
-      console.log("Data management settings:", payload);
+      setSettings(
+        await updateSection("dataManagement", "data-management", payload),
+      );
 
       setSaved(true);
     } catch (error) {
@@ -163,6 +219,16 @@ export default function BackupPage() {
   /* Status                                                                  */
   /* ---------------------------------------------------------------------- */
 
+  if (!ready)
+    return (
+      <SettingsFormLayout
+        title="Backup & Restore"
+        description="Business backup settings"
+      >
+        <p role="alert">{error || "Settings unavailable."}</p>
+        <Button onClick={() => void loadSettings()}>Retry</Button>
+      </SettingsFormLayout>
+    );
   const backupStatus = settings.backupEnabled ? "Enabled" : "Disabled";
 
   const dataProtectionStatus =
@@ -182,6 +248,29 @@ export default function BackupPage() {
       description="Protect your business data with secure backup and restore."
     >
       <div className="space-y-6">
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void inspectFile(file);
+          }}
+        />
+        {preview && (
+          <div className="rounded-xl border p-4">
+            <p>Verified backup: {preview.createdAt}</p>
+            <p>{preview.reason}</p>
+            {preview.collections.map((c) => (
+              <p key={c.collection}>
+                {c.collection}: {c.backupRecords} backup / {c.currentRecords}{" "}
+                current records
+              </p>
+            ))}
+          </div>
+        )}
         {/* ---------------------------------------------------------------- */}
         {/* Header                                                            */}
         {/* ---------------------------------------------------------------- */}
@@ -251,8 +340,8 @@ export default function BackupPage() {
 
           <StatusCard
             title="Data Protection"
-            value={dataProtectionStatus}
-            subtitle="Current protection level"
+            value="Manual"
+            subtitle="No automatic backup schedule"
             color="blue"
           />
 
@@ -351,12 +440,8 @@ export default function BackupPage() {
 
             <Button
               className="w-full rounded-xl"
-              disabled={!settings.backupEnabled}
-              onClick={() => {
-                /*
-                 * Backup API will be connected here.
-                 */
-              }}
+              disabled={!settings.backupEnabled || busy || saving}
+              onClick={() => void download()}
             >
               <Download className="mr-2 h-4 w-4" />
               Create Backup
@@ -378,10 +463,10 @@ export default function BackupPage() {
               </div>
 
               <div>
-                <h3 className="font-semibold">Restore Backup</h3>
+                <h3 className="font-semibold">Restore Preview</h3>
 
                 <p className="text-sm text-muted-foreground">
-                  Restore your business data from a backup file.
+                  Validate a backup file without modifying business data.
                 </p>
               </div>
             </div>
@@ -389,15 +474,11 @@ export default function BackupPage() {
             <Button
               variant="outline"
               className="w-full rounded-xl"
-              disabled={!settings.backupEnabled}
-              onClick={() => {
-                /*
-                 * Restore API will be connected here.
-                 */
-              }}
+              disabled={!settings.backupEnabled || busy || saving}
+              onClick={() => fileRef.current?.click()}
             >
               <HardDriveUpload className="mr-2 h-4 w-4" />
-              Restore Backup
+              Preview Backup
             </Button>
 
             {!settings.backupEnabled && (

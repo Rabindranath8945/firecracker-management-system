@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import NativeBackNavigation from "@/components/layout/NativeBackNavigation";
 import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from "sonner";
@@ -20,7 +22,10 @@ export default function RootLayout({
       <body>
         <Toaster richColors position="top-center" />
         <Providers>
-          <OfflineInitializer>{children}</OfflineInitializer>
+          <OfflineInitializer>
+            <Suspense fallback={null}><NativeBackNavigation /></Suspense>
+            {children}
+          </OfflineInitializer>
         </Providers>
       </body>
     </html>

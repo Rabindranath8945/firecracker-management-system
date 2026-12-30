@@ -15,8 +15,9 @@ export interface ImportResult {
 
 export const importExportApi = {
   async exportProducts(): Promise<Blob> {
-    const response = await api.get(`${IMPORT_EXPORT_BASE}/products/export`, {
+    const response = await api.get(`${IMPORT_EXPORT_BASE}/export`, {
       responseType: "blob",
+      params: { entity: "PRODUCT" },
     });
 
     return response.data;
@@ -26,12 +27,13 @@ export const importExportApi = {
     const formData = new FormData();
 
     formData.append("file", file);
+    formData.append("entity", "PRODUCT");
 
     const response = await api.post<{
       success: boolean;
       message: string;
       data: ImportResult;
-    }>(`${IMPORT_EXPORT_BASE}/products/import`, formData, {
+    }>(`${IMPORT_EXPORT_BASE}/import`, formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },

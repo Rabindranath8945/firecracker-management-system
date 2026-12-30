@@ -1,15 +1,18 @@
+import { cacheOnline } from "@/lib/phase18-cache";
 import api from "@/lib/api";
+import { collectPages } from "@/lib/phase18-pages";
 
 import type { SubCategory } from "../types/sub-category";
 
 import {
   deleteSubCategory as deleteOfflineSubCategory,
-  getSubCategories as getOfflineSubCategories,
-  getSubCategoryById as getOfflineSubCategoryById,
   saveSubCategories,
 } from "@/libs/offline/store/offline.storage";
 
-import { addToSyncQueue } from "@/libs/offline/sync/sync.queue";
+import {
+  taxonomyOfflineMode,
+  readSubCategories,
+} from "@/libs/offline/v2/taxonomy-client";
 
 /* -------------------------------------------------------------------------- */
 /* DTOs                                                                       */
@@ -58,320 +61,105 @@ interface DeleteSubCategoryResponse {
   message: string;
 }
 
-/* -------------------------------------------------------------------------- */
-/* ONLINE STATUS                                                              */
-/* -------------------------------------------------------------------------- */
-
-function isOnline(): boolean {
-  if (typeof navigator === "undefined") {
-    return true;
-  }
-
-  return navigator.onLine;
+type Params = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  category?: string;
+  isActive?: boolean;
+};
+const parent = (x: SubCategory) =>
+  typeof x.category === "object" ? x.category?._id : x.category;
+function onlineWrite() {
+  if (taxonomyOfflineMode())
+    throw new Error("Use the verified offline subcategory draft form.");
 }
-
-/* -------------------------------------------------------------------------- */
-/* SERVICE                                                                    */
-/* -------------------------------------------------------------------------- */
-
 class SubCategoryService {
-  /* ------------------------------------------------------------------------ */
-  /* GET ALL                                                                  */
-  /* ------------------------------------------------------------------------ */
-
-  async getSubCategories(params?: {
-    page?: number;
-    limit?: number;
-    search?: string;
-    sort?: string;
-    order?: "asc" | "desc";
-    category?: string;
-    isActive?: boolean;
-  }): Promise<SubCategoryListResponse["data"]> {
-    const page = params?.page ?? 1;
-    const limit = params?.limit ?? 20;
-
-    /* ---------------------------------------------------------------------- */
-    /* OFFLINE                                                                */
-    /* ---------------------------------------------------------------------- */
-
-    if (!isOnline()) {
-      let items = await getOfflineSubCategories(params?.category);
-
-      if (params?.search?.trim()) {
-        const search = params.search.trim().toLowerCase();
-
-        items = items.filter(
-          (item) =>
-            item.name.toLowerCase().includes(search) ||
-            item.subCategoryCode.toLowerCase().includes(search),
-        );
-      }
-
-      if (params?.isActive !== undefined) {
-        items = items.filter((item) => item.isActive === params.isActive);
-      }
-
-      const total = items.length;
-
-      const start = (page - 1) * limit;
-
-      const paginatedItems = items.slice(start, start + limit);
-
-      return {
-        items: paginatedItems,
-        total,
-        page,
-        limit,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
-      };
-    }
-
-    /* ---------------------------------------------------------------------- */
-    /* ONLINE                                                                 */
-    /* ---------------------------------------------------------------------- */
-
-    try {
-      const response = await api.get<SubCategoryListResponse>(
-        "/sub-categories",
-        {
-          params: {
-            page,
-            limit,
-            search: params?.search?.trim() || undefined,
-            sort: params?.sort || undefined,
-            order: params?.order || undefined,
-            category: params?.category || undefined,
-            isActive:
-              params?.isActive !== undefined ? params.isActive : undefined,
-          },
-        },
+  async getSubCategories(
+    params?: Params,
+  ): Promise<SubCategoryListResponse["data"]> {
+    const page = params?.page ?? 1,
+      limit = params?.limit ?? 20;
+    if (taxonomyOfflineMode()) {
+      const search = params?.search?.trim().toLowerCase();
+      const items = (await readSubCategories()).filter(
+        (x) =>
+          (!params?.category || parent(x) === params.category) &&
+          (params?.isActive === undefined || x.isActive === params.isActive) &&
+          (!search ||
+            x.name.toLowerCase().includes(search) ||
+            x.subCategoryCode.toLowerCase().includes(search)),
       );
-
-      const result = response.data.data;
-
-      await saveSubCategories(result.items);
-
-      return result;
-    } catch (error) {
-      console.warn("Sub-category API unavailable. Using offline data.", error);
-
-      let items = await getOfflineSubCategories(params?.category);
-
-      if (params?.search?.trim()) {
-        const search = params.search.trim().toLowerCase();
-
-        items = items.filter(
-          (item) =>
-            item.name.toLowerCase().includes(search) ||
-            item.subCategoryCode.toLowerCase().includes(search),
-        );
-      }
-
-      if (params?.isActive !== undefined) {
-        items = items.filter((item) => item.isActive === params.isActive);
-      }
-
-      const total = items.length;
-
+      if (params?.order === "desc") items.reverse();
       return {
         items: items.slice((page - 1) * limit, page * limit),
-        total,
+        total: items.length,
         page,
         limit,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
+        totalPages: Math.max(1, Math.ceil(items.length / limit)),
       };
     }
+    const result = (
+      await api.get<SubCategoryListResponse>("/sub-categories", {
+        params: { ...params, page, limit },
+      })
+    ).data.data;
+    await cacheOnline(() => saveSubCategories(result.items));
+    return result;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* GET BY CATEGORY                                                          */
-  /* ------------------------------------------------------------------------ */
-
-  async getByCategory(categoryId: string): Promise<SubCategory[]> {
-    if (!categoryId || categoryId === "undefined" || categoryId === "null") {
-      throw new Error("Invalid category id.");
-    }
-
-    if (!isOnline()) {
-      return getOfflineSubCategories(categoryId);
-    }
-
-    try {
-      const response = await api.get<SubCategoryListResponse>(
-        "/sub-categories",
-        {
-          params: {
-            category: categoryId,
-          },
-        },
+  async getAllSubCategories(category?: string): Promise<SubCategory[]> {
+    if (taxonomyOfflineMode())
+      return (await readSubCategories()).filter(
+        (x) => !category || parent(x) === category,
       );
-
-      const items = response.data.data.items;
-
-      await saveSubCategories(items);
-
-      return items;
-    } catch (error) {
-      console.warn("Sub-category API unavailable. Using offline data.", error);
-
-      return getOfflineSubCategories(categoryId);
-    }
+    const rows = await collectPages(
+      async (page) =>
+        (
+          await api.get<SubCategoryListResponse>("/sub-categories", {
+            params: { category, page, limit: 100 },
+          })
+        ).data.data,
+    );
+    await cacheOnline(() => saveSubCategories(rows));
+    return rows;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* GET BY ID                                                                */
-  /* ------------------------------------------------------------------------ */
-
+  async getByCategory(categoryId: string) {
+    if (!categoryId) throw new Error("Invalid category ID.");
+    return this.getAllSubCategories(categoryId);
+  }
   async getSubCategory(id: string): Promise<SubCategory> {
-    if (!id || id === "undefined" || id === "null") {
-      throw new Error("Invalid sub category id.");
+    if (taxonomyOfflineMode()) {
+      const row = (await readSubCategories()).find((r) => r._id === id);
+      if (!row)
+        throw new Error("Subcategory not available in verified snapshot.");
+      return row;
     }
-
-    if (!isOnline()) {
-      const subCategory = await getOfflineSubCategoryById(id);
-
-      if (!subCategory) {
-        throw new Error("Sub category not found offline.");
-      }
-
-      return subCategory;
-    }
-
-    try {
-      const response = await api.get<SubCategoryResponse>(
-        `/sub-categories/${id}`,
-      );
-
-      const subCategory = response.data.data;
-
-      await saveSubCategories([subCategory]);
-
-      return subCategory;
-    } catch (error) {
-      console.warn("Sub-category API unavailable. Using offline data.", error);
-
-      const subCategory = await getOfflineSubCategoryById(id);
-
-      if (!subCategory) {
-        throw error;
-      }
-
-      return subCategory;
-    }
+    const row = (await api.get<SubCategoryResponse>(`/sub-categories/${id}`))
+      .data.data;
+    await cacheOnline(() => saveSubCategories([row]));
+    return row;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* CREATE                                                                   */
-  /* ------------------------------------------------------------------------ */
-
   async create(data: CreateSubCategoryDto): Promise<SubCategory> {
-    if (!isOnline()) {
-      const now = new Date().toISOString();
-
-      const localId = crypto.randomUUID();
-
-      const subCategory: SubCategory = {
-        _id: localId,
-        subCategoryCode: `OFFLINE-${Date.now()}`,
-        name: data.name,
-        category: data.category,
-        isActive: data.isActive ?? true,
-        createdAt: now,
-        updatedAt: now,
-        ...(data.description !== undefined
-          ? { description: data.description }
-          : {}),
-      };
-
-      await saveSubCategories([subCategory]);
-
-      await addToSyncQueue("SUB_CATEGORY", "CREATE", data, localId);
-
-      return subCategory;
-    }
-
-    const response = await api.post<SubCategoryResponse>(
-      "/sub-categories",
-      data,
-    );
-
-    const subCategory = response.data.data;
-
-    await saveSubCategories([subCategory]);
-
-    return subCategory;
+    onlineWrite();
+    const row = (await api.post<SubCategoryResponse>("/sub-categories", data))
+      .data.data;
+    await cacheOnline(() => saveSubCategories([row]));
+    return row;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* UPDATE                                                                   */
-  /* ------------------------------------------------------------------------ */
-
   async update(id: string, data: UpdateSubCategoryDto): Promise<SubCategory> {
-    if (!id || id === "undefined" || id === "null") {
-      throw new Error("Invalid sub category id.");
-    }
-
-    if (!isOnline()) {
-      const existing = await getOfflineSubCategoryById(id);
-
-      if (!existing) {
-        throw new Error("Sub category not found offline.");
-      }
-
-      const updated: SubCategory = {
-        ...existing,
-        ...data,
-        _id: existing._id,
-        updatedAt: new Date().toISOString(),
-      };
-
-      await saveSubCategories([updated]);
-
-      await addToSyncQueue("SUB_CATEGORY", "UPDATE", data, id);
-
-      return updated;
-    }
-
-    const response = await api.put<SubCategoryResponse>(
-      `/sub-categories/${id}`,
-      data,
-    );
-
-    const subCategory = response.data.data;
-
-    await saveSubCategories([subCategory]);
-
-    return subCategory;
+    onlineWrite();
+    const row = (
+      await api.put<SubCategoryResponse>(`/sub-categories/${id}`, data)
+    ).data.data;
+    await cacheOnline(() => saveSubCategories([row]));
+    return row;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* DELETE                                                                   */
-  /* ------------------------------------------------------------------------ */
-
-  async delete(id: string): Promise<void> {
-    if (!id || id === "undefined" || id === "null") {
-      throw new Error("Invalid sub category id.");
-    }
-
-    if (!isOnline()) {
-      const existing = await getOfflineSubCategoryById(id);
-
-      if (!existing) {
-        throw new Error("Sub category not found offline.");
-      }
-
-      await deleteOfflineSubCategory(id);
-
-      await addToSyncQueue("SUB_CATEGORY", "DELETE", {}, id);
-
-      return;
-    }
-
+  async delete(id: string) {
+    onlineWrite();
     await api.delete<DeleteSubCategoryResponse>(`/sub-categories/${id}`);
-
-    await deleteOfflineSubCategory(id);
+    await cacheOnline(() => deleteOfflineSubCategory(id));
   }
 }
-
 export default new SubCategoryService();

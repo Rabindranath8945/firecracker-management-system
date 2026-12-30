@@ -1,15 +1,25 @@
+"use client";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { useAuthStore } from "@/features/auth/store/auth.store";
 import SalePrintPage from "./SalePrintPage";
 
-interface SalePrintRouteProps {
-  params: Promise<{
-    id: string;
-  }>;
+function InvoiceRoute() {
+  const params = useSearchParams();
+  const user = useAuthStore((s) => s.user);
+  const id = (params.get("id") ?? "").toLowerCase();
+  return (
+    <SalePrintPage
+      key={JSON.stringify([id, user?.id, user?.currentBusiness])}
+      saleId={params.getAll("id").length === 1 ? id : ""}
+    />
+  );
 }
 
-export function generateStaticParams() {
-  return [];
-}
-
-export default function Page({ params }: SalePrintRouteProps) {
-  return <SalePrintPage params={params} />;
+export default function Page() {
+  return (
+    <Suspense fallback={<div className="p-6">Preparing invoice…</div>}>
+      <InvoiceRoute />
+    </Suspense>
+  );
 }

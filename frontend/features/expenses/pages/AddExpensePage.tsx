@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "sonner";
+import { expenseService } from "../services/expense.service";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -12,24 +14,24 @@ import type { ExpenseFormValues } from "../components/ExpenseForm";
 export default function AddExpensePage() {
   const router = useRouter();
 
+  const [formKey, setFormKey] = useState(0);
   const [successOpen, setSuccessOpen] = useState(false);
 
   async function handleSubmit(values: ExpenseFormValues) {
     try {
-      console.log("Create Expense", values);
-
-      // TODO:
-      // await expenseService.create(values);
+      await expenseService.create(values);
 
       setSuccessOpen(true);
     } catch (error) {
-      console.error("Failed to create expense:", error);
+      toast.error(
+        "Expense creation was not confirmed. Check the list before retrying.",
+      );
     }
   }
 
   return (
     <>
-      <ExpenseForm mode="create" onSubmit={handleSubmit} />
+      <ExpenseForm key={formKey} mode="create" onSubmit={handleSubmit} />
 
       <SuccessDialog
         open={successOpen}
@@ -38,6 +40,7 @@ export default function AddExpensePage() {
         primaryLabel="Add Another"
         secondaryLabel="Back to Expenses"
         onPrimary={() => {
+          setFormKey((key) => key + 1);
           setSuccessOpen(false);
         }}
         onSecondary={() => {

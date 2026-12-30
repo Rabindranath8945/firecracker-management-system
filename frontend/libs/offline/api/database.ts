@@ -1,10 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 
-import {
-  CapacitorSQLite,
-  SQLiteConnection,
-  SQLiteDBConnection,
-} from "@capacitor-community/sqlite";
+import type { SQLiteDBConnection } from "@capacitor-community/sqlite";
+import { nativeSQLite as sqlite } from "./native-connection";
 
 import { useAuthStore } from "@/features/auth/store/auth.store";
 
@@ -13,8 +10,6 @@ import { useOfflineSessionStore } from "@/features/auth/store/offline-session.st
 /* -------------------------------------------------------------------------- */
 /* Database Configuration                                                      */
 /* -------------------------------------------------------------------------- */
-
-const sqlite = new SQLiteConnection(CapacitorSQLite);
 
 const DATABASE_VERSION = 1;
 
@@ -64,7 +59,18 @@ export async function getDatabase(): Promise<SQLiteDBConnection> {
     throw new Error("SQLite is available only on the native Capacitor app.");
   }
 
+  if (typeof navigator !== "undefined" && !navigator.onLine)
+    throw new Error(
+      "Legacy SQLite is read-only during Phase 19 offline migration.",
+    );
   const expectedName = getWorkspaceDatabaseName();
+
+  // Dashboard persistence may run before the initializer effect finishes.
+  await initializeDatabase();
+  if (!navigator.onLine)
+    throw new Error("Connection lost during legacy database initialization.");
+  if (getWorkspaceDatabaseName() !== expectedName)
+    throw new Error("Workspace changed during database initialization.");
 
   if (workspaceDatabaseName !== expectedName || !database) {
     throw new Error("Workspace database is not initialized.");
@@ -106,10 +112,7 @@ export async function initializeDatabase(): Promise<void> {
 
   initialization = (async () => {
     try {
-      /* Check connection consistency */
-
-      await sqlite.checkConnectionsConsistency();
-
+      // Do not reset the shared plugin registry while v2 may hold a connection.
       const existingConnection = await sqlite.isConnection(databaseName, false);
 
       /* Retrieve or create connection */

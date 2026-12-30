@@ -1,3 +1,4 @@
+import { saveOrSharePdf } from "@/lib/report-files";
 import api from "@/lib/api";
 
 /* ==========================================================================
@@ -246,9 +247,8 @@ class ReportService {
 
     const items = response.data.data;
 
-    if (!Array.isArray(items)) {
-      return [];
-    }
+    if (!Array.isArray(items))
+      throw new Error("Invalid stock report response.");
 
     return items.map((item, index) => ({
       ...item,
@@ -277,9 +277,7 @@ class ReportService {
     const data = response.data.data;
 
     if (!Array.isArray(data)) {
-      console.error("Invalid customer report response:", response.data);
-
-      return [];
+      throw new Error("Invalid customer report response.");
     }
 
     return data.map((item, index) => ({
@@ -322,9 +320,7 @@ class ReportService {
     const data = response.data.data;
 
     if (!Array.isArray(data)) {
-      console.error("Invalid supplier report response:", response.data);
-
-      return [];
+      throw new Error("Invalid supplier report response.");
     }
 
     return data.map((item, index) => ({
@@ -455,23 +451,8 @@ class ReportService {
   /**
    * Download an already fetched PDF blob.
    */
-  private downloadBlob(blob: Blob, filename: string): void {
-    const url = window.URL.createObjectURL(blob);
-
-    try {
-      const link = document.createElement("a");
-
-      link.href = url;
-      link.download = filename;
-
-      document.body.appendChild(link);
-
-      link.click();
-
-      link.remove();
-    } finally {
-      window.URL.revokeObjectURL(url);
-    }
+  private async downloadBlob(blob: Blob, filename: string): Promise<void> {
+    await saveOrSharePdf(blob, filename);
   }
 
   /* ------------------------------------------------------------------------
@@ -560,49 +541,49 @@ class ReportService {
   async downloadSalesPdf(from?: string, to?: string): Promise<void> {
     const blob = await this.exportSalesPdf(from, to);
 
-    this.downloadBlob(blob, "sales-report.pdf");
+    await this.downloadBlob(blob, "sales-report.pdf");
   }
 
   async downloadPurchasePdf(from?: string, to?: string): Promise<void> {
     const blob = await this.exportPurchasePdf(from, to);
 
-    this.downloadBlob(blob, "purchase-report.pdf");
+    await this.downloadBlob(blob, "purchase-report.pdf");
   }
 
   async downloadCustomerPdf(from?: string, to?: string): Promise<void> {
     const blob = await this.exportCustomerPdf(from, to);
 
-    this.downloadBlob(blob, "customer-report.pdf");
+    await this.downloadBlob(blob, "customer-report.pdf");
   }
 
   async downloadSupplierPdf(from?: string, to?: string): Promise<void> {
     const blob = await this.exportSupplierPdf(from, to);
 
-    this.downloadBlob(blob, "supplier-report.pdf");
+    await this.downloadBlob(blob, "supplier-report.pdf");
   }
 
   async downloadStockPdf(): Promise<void> {
     const blob = await this.exportStockPdf();
 
-    this.downloadBlob(blob, "stock-report.pdf");
+    await this.downloadBlob(blob, "stock-report.pdf");
   }
 
   async downloadLowStockPdf(): Promise<void> {
     const blob = await this.exportLowStockPdf();
 
-    this.downloadBlob(blob, "low-stock-report.pdf");
+    await this.downloadBlob(blob, "low-stock-report.pdf");
   }
 
   async downloadGstPdf(from?: string, to?: string): Promise<void> {
     const blob = await this.exportGstPdf(from, to);
 
-    this.downloadBlob(blob, "gst-report.pdf");
+    await this.downloadBlob(blob, "gst-report.pdf");
   }
 
   async downloadProfitLossPdf(from?: string, to?: string): Promise<void> {
     const blob = await this.exportProfitLossPdf(from, to);
 
-    this.downloadBlob(blob, "profit-loss-report.pdf");
+    await this.downloadBlob(blob, "profit-loss-report.pdf");
   }
 }
 

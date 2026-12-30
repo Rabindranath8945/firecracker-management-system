@@ -9,10 +9,18 @@ import RecentActivityWidget from "@/features/dashboard/components/RecentActivity
 import BusinessInsightsWidget from "@/features/dashboard/components/BusinessInsightsWidget";
 
 import { useDashboard } from "@/features/dashboard/context/DashboardContext";
-import Header from "@/components/layout/Header";
+import DashboardRefresh from "@/features/dashboard/components/DashboardRefresh";
 
 export default function DashboardPage() {
-  const { dashboard, loading, error, isOffline } = useDashboard();
+  const {
+    dashboard,
+    loading,
+    error,
+    isOffline,
+    refreshing,
+    refresh,
+    updatedAt,
+  } = useDashboard();
 
   /* ---------------------------------------------------------------------- */
   /* Loading                                                                */
@@ -50,7 +58,7 @@ export default function DashboardPage() {
   /* Error                                                                  */
   /* ---------------------------------------------------------------------- */
 
-  if (error || !dashboard) {
+  if (!dashboard) {
     return (
       <main className="min-h-screen bg-slate-50 dark:bg-background">
         <div className="mx-auto flex min-h-[70vh] max-w-7xl items-center justify-center px-4">
@@ -95,6 +103,14 @@ export default function DashboardPage() {
               {error ??
                 "Something went wrong while loading your business data."}
             </p>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void refresh()}
+              className="mt-4 rounded-xl border px-4 py-2 text-sm"
+            >
+              Try again
+            </button>
           </div>
         </div>
       </main>
@@ -111,78 +127,84 @@ export default function DashboardPage() {
       {/* HEADER                                                             */}
       {/* ------------------------------------------------------------------ */}
 
-      <Header dashboard={dashboard} />
+      <DashboardRefresh
+        refresh={refresh}
+        busy={refreshing}
+        updatedAt={updatedAt}
+        error={error}
+        offline={isOffline}
+      >
+        {/* ------------------------------------------------------------------ */}
+        {/* MAIN CONTENT                                                       */}
+        {/* ------------------------------------------------------------------ */}
 
-      {/* ------------------------------------------------------------------ */}
-      {/* MAIN CONTENT                                                       */}
-      {/* ------------------------------------------------------------------ */}
-
-      <div
-        className="
+        <div
+          className="
           mx-auto
           w-full
           max-w-7xl
           px-4
           pb-10
-          pt-10
+          pt-2
           sm:px-6
           lg:px-8
         "
-      >
-        <div className="space-y-7">
-          {/* ============================================================= */}
-          {/* 01 — EXECUTIVE HERO                                           */}
-          {/* ============================================================= */}
+        >
+          <div className="space-y-7">
+            {/* ============================================================= */}
+            {/* 01 — EXECUTIVE HERO                                           */}
+            {/* ============================================================= */}
 
-          <section>
-            <ExecutiveHero dashboard={dashboard} />
-          </section>
+            <section>
+              <ExecutiveHero dashboard={dashboard} />
+            </section>
 
-          {/* ============================================================= */}
-          {/* 02 — KPI OVERVIEW                                             */}
-          {/* ============================================================= */}
+            {/* ============================================================= */}
+            {/* 02 — KPI OVERVIEW                                             */}
+            {/* ============================================================= */}
 
-          <section>
-            <KPIGrid dashboard={dashboard} />
-          </section>
+            <section>
+              <KPIGrid dashboard={dashboard} />
+            </section>
 
-          {/* ============================================================= */}
-          {/* 03 — QUICK ACTIONS                                            */}
-          {/* ============================================================= */}
+            {/* ============================================================= */}
+            {/* 03 — QUICK ACTIONS                                            */}
+            {/* ============================================================= */}
 
-          <section>
-            <QuickActions />
-          </section>
+            <section>
+              <QuickActions />
+            </section>
 
-          {/* ============================================================= */}
-          {/* 04 — SALES + INSIGHTS                                         */}
-          {/* ============================================================= */}
+            {/* ============================================================= */}
+            {/* 04 — SALES + INSIGHTS                                         */}
+            {/* ============================================================= */}
 
-          <section className="grid gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
-            {/* Sales Performance */}
+            <section className="grid gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
+              {/* Sales Performance */}
 
-            <SalesChart dashboard={dashboard} />
+              <SalesChart dashboard={dashboard} />
 
-            {/* AI Insights */}
+              {/* AI Insights */}
 
-            <BusinessInsightsWidget dashboard={dashboard} />
-          </section>
+              <BusinessInsightsWidget dashboard={dashboard} />
+            </section>
 
-          {/* ============================================================= */}
-          {/* 05 — INVENTORY + ACTIVITY                                     */}
-          {/* ============================================================= */}
+            {/* ============================================================= */}
+            {/* 05 — INVENTORY + ACTIVITY                                     */}
+            {/* ============================================================= */}
 
-          <section className="grid gap-6 xl:grid-cols-2">
-            {/* Low Stock */}
+            <section className="grid gap-6 xl:grid-cols-2">
+              {/* Low Stock */}
 
-            <LowStockWidget dashboard={dashboard} />
+              <LowStockWidget dashboard={dashboard} />
 
-            {/* Recent Activity */}
+              {/* Recent Activity */}
 
-            <RecentActivityWidget dashboard={dashboard} />
-          </section>
+              <RecentActivityWidget dashboard={dashboard} />
+            </section>
+          </div>
         </div>
-      </div>
+      </DashboardRefresh>
     </main>
   );
 }

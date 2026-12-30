@@ -34,13 +34,21 @@ class UserService {
   }
 
   async createEmployee(data: CreateEmployeeInput): Promise<User> {
-    const response = await userApi.createEmployee(data);
-
-    return response.data.data;
+    void data;
+    throw new Error("Use a verified business invitation to add an employee.");
   }
 
   async updateEmployee(id: string, data: UpdateEmployeeInput): Promise<User> {
-    const response = await userApi.updateEmployee(id, data);
+    const { firstName, lastName, mobile, role, permissions } = data;
+    if (role === "OWNER")
+      throw new Error("Owner role cannot be assigned to an employee.");
+    const response = await userApi.updateEmployee(id, {
+      firstName,
+      lastName,
+      mobile,
+      role,
+      permissions,
+    });
 
     return response.data.data;
   }

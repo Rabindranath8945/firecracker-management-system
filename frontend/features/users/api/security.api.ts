@@ -18,6 +18,6 @@ export const securityApi = {
       success: boolean;
       message: string;
       data: SecurityProfile;
-    }>("/users/me/app-lock", data);
+    }>("/users/app-lock", data);
   },
 };

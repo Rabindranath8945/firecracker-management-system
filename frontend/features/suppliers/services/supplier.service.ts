@@ -1,4 +1,7 @@
+import { requireOnlineForm } from "@/libs/offline/v2/online-form-guard";
 import api from "@/lib/api";
+import { cacheOnline } from "@/lib/phase18-cache";
+import { collectPages } from "@/lib/phase18-pages";
 
 import {
   getOfflineSupplier,
@@ -41,9 +44,24 @@ export async function getSuppliers(): Promise<SupplierListResponse> {
   /*
    * ONLINE
    */
-  const { data } = await api.get("/suppliers");
-
-  const result = data.data as SupplierListResponse;
+  const items = await collectPages<Supplier>(async (page) => {
+    const { data } = await api.get("/suppliers", {
+      params: { page, limit: 100 },
+    });
+    const result = data.data as SupplierListResponse;
+    return { items: result.items, totalPages: result.pagination.totalPages };
+  });
+  const result: SupplierListResponse = {
+    items,
+    pagination: {
+      page: 1,
+      limit: items.length || 20,
+      total: items.length,
+      totalPages: items.length ? 1 : 0,
+      hasNextPage: false,
+      hasPreviousPage: false,
+    },
+  };
 
   /*
    * Cache suppliers locally.
@@ -52,7 +70,7 @@ export async function getSuppliers(): Promise<SupplierListResponse> {
    * don't break the online API response.
    */
   try {
-    await saveSuppliers(result.items);
+    await cacheOnline(() => saveSuppliers(result.items));
   } catch (error) {
     console.warn("Unable to cache suppliers offline:", error);
   }
@@ -90,7 +108,7 @@ export async function getSupplier(id: string): Promise<Supplier> {
   const supplier = data.data as Supplier;
 
   try {
-    await saveSupplier(supplier);
+    await cacheOnline(() => saveSupplier(supplier));
   } catch (error) {
     console.warn("Unable to cache supplier offline:", error);
   }
@@ -145,12 +163,13 @@ export async function getSupplierBalance(id: string): Promise<SupplierBalance> {
 export async function createSupplier(
   payload: SupplierFormData,
 ): Promise<Supplier> {
+  requireOnlineForm();
   const { data } = await api.post("/suppliers", payload);
 
   const supplier = data.data as Supplier;
 
   try {
-    await saveSupplier(supplier);
+    await cacheOnline(() => saveSupplier(supplier));
   } catch (error) {
     console.warn("Unable to cache supplier offline:", error);
   }
@@ -166,12 +185,13 @@ export async function updateSupplier(
   id: string,
   payload: SupplierFormData,
 ): Promise<Supplier> {
+  requireOnlineForm();
   const { data } = await api.put(`/suppliers/${id}`, payload);
 
   const supplier = data.data as Supplier;
 
   try {
-    await saveSupplier(supplier);
+    await cacheOnline(() => saveSupplier(supplier));
   } catch (error) {
     console.warn("Unable to cache supplier offline:", error);
   }
@@ -184,6 +204,7 @@ export async function updateSupplier(
 /* -------------------------------------------------------------------------- */
 
 export async function deleteSupplier(id: string): Promise<void> {
+  requireOnlineForm();
   if (!id) {
     throw new Error("Supplier ID is required.");
   }

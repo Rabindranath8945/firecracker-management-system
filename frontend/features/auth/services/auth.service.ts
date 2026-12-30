@@ -1,3 +1,5 @@
+import { refreshAccessToken } from "@/lib/api";
+import { useAuthStore } from "../store/auth.store";
 import { deviceService } from "@/libs/device";
 
 import { authApi } from "../api/auth.api";
@@ -15,23 +17,20 @@ class AuthService {
 
     const auth = response.data.data;
 
-    localStorage.setItem("accessToken", auth.accessToken);
-
-    if (auth.refreshToken) {
-      localStorage.setItem("refreshToken", auth.refreshToken);
-    }
-
+    const store = useAuthStore.getState();
+    store.setUser(auth.user);
+    store.setAccessToken(auth.accessToken);
+    store.setRefreshToken(auth.refreshToken);
     return auth;
   }
 
-  async refresh(): Promise<{ accessToken: string }> {
-    const response = await authApi.refresh();
-
-    const auth = response.data.data;
-
-    localStorage.setItem("accessToken", auth.accessToken);
-
-    return auth;
+  async refresh(): Promise<{ accessToken: string; refreshToken: string }> {
+    const previous = localStorage.getItem("refreshToken");
+    if (!previous) throw new Error("Refresh token missing.");
+    const accessToken = await refreshAccessToken(previous);
+    const refreshToken = localStorage.getItem("refreshToken");
+    if (!refreshToken) throw new Error("Authentication changed.");
+    return { accessToken, refreshToken };
   }
 
   async me(): Promise<User> {

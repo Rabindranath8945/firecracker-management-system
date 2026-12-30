@@ -28,12 +28,15 @@ class DashboardService {
   /* Online Dashboard                                                       */
   /* ---------------------------------------------------------------------- */
 
-  async getDashboard(): Promise<DashboardSummary> {
+  async getDashboard(
+    stillCurrent: () => boolean = () => true,
+  ): Promise<DashboardSummary> {
     const user = useAuthStore.getState().user;
 
     try {
       const response = await dashboardApi.getDashboard();
 
+      if (!stillCurrent()) throw new Error("Dashboard request superseded.");
       const dashboard = response.data.data;
 
       /* ------------------------------------------------------------------ */
@@ -47,6 +50,7 @@ class DashboardService {
           const currentUser = useAuthStore.getState().user;
 
           if (
+            stillCurrent() &&
             business &&
             currentUser?.id === user.id &&
             currentUser.currentBusiness === business.id &&
@@ -60,17 +64,20 @@ class DashboardService {
 
             /* Save identity into native SQLite */
 
-            if (Capacitor.isNativePlatform()) {
+            if (stillCurrent() && Capacitor.isNativePlatform()) {
               await saveVerifiedWorkspace(currentUser, business);
-              await saveLocalDashboard(dashboard, business.id);
+              if (stillCurrent())
+                await saveLocalDashboard(dashboard, business.id);
             }
           }
         } catch (error) {
           if (
+            stillCurrent() &&
             axios.isAxiosError(error) &&
             [401, 403].includes(error.response?.status ?? 0)
           ) {
             clearOfflineSession();
+            throw error;
           }
 
           console.error("Workspace persistence failed:", error);
@@ -91,6 +98,7 @@ class DashboardService {
       return dashboard;
     } catch (error) {
       if (
+        stillCurrent() &&
         axios.isAxiosError(error) &&
         [401, 403].includes(error.response?.status ?? 0)
       ) {

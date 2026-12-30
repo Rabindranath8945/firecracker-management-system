@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import BusinessService from "../services/business.service";
 
@@ -11,9 +11,13 @@ import { useOfflineSessionStore } from "@/features/auth/store/offline-session.st
 
 export function useSwitchBusiness() {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (id: string) => BusinessService.switchBusiness(id),
+    mutationFn: async (id: string) => {
+      await queryClient.cancelQueries();
+      return BusinessService.switchBusiness(id);
+    },
 
     onSuccess: (business) => {
       const store = useAuthStore.getState();
@@ -29,9 +33,10 @@ export function useSwitchBusiness() {
         currentBusiness: business.id,
       });
 
+      queryClient.clear();
       useOfflineSessionStore.getState().setOnline();
 
-      router.replace("/dashboard");
+      window.location.replace("/dashboard");
     },
   });
 }

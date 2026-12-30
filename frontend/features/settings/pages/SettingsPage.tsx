@@ -19,7 +19,7 @@ import SettingsSearch from "../components/SettingsSearch";
 export default function SettingsPage() {
   const [search, setSearch] = useState("");
 
-  const totalSettings = useMemo(() => 9, []);
+  const totalSettings = useMemo(() => 10, []);
 
   return (
     <PageContainer className="space-y-7 pb-14">

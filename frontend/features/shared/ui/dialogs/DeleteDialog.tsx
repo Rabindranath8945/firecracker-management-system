@@ -14,6 +14,7 @@ interface DeleteDialogProps {
   entityType: string;
 
   loading?: boolean;
+  draftOnly?: boolean;
 
   onConfirm: () => void | Promise<void>;
 }
@@ -24,6 +25,7 @@ export default function DeleteDialog({
   entityName,
   entityType,
   loading = false,
+  draftOnly = false,
   onConfirm,
 }: DeleteDialogProps) {
   return (
@@ -31,8 +33,12 @@ export default function DeleteDialog({
       open={open}
       onOpenChange={onOpenChange}
       loading={loading}
-      title={`Delete ${entityType}`}
-      description={`Are you sure you want to delete "${entityName}"? This action cannot be undone.`}
+      title={draftOnly ? "Queue deactivation" : `Delete ${entityType}`}
+      description={
+        draftOnly
+          ? `Save a deactivation draft for "${entityName}"? The server record remains unchanged until reviewed and accepted.`
+          : `Are you sure you want to delete "${entityName}"? This action cannot be undone.`
+      }
       onConfirm={onConfirm}
       confirmButton={
         <AlertDialogAction
@@ -46,12 +52,12 @@ export default function DeleteDialog({
           {loading ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Deleting...
+              {draftOnly ? "Saving draft..." : "Deleting..."}
             </>
           ) : (
             <>
               <Trash2 className="mr-2 h-4 w-4" />
-              Delete
+              {draftOnly ? "Save draft" : "Delete"}
             </>
           )}
         </AlertDialogAction>

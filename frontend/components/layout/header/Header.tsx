@@ -1,5 +1,6 @@
 "use client";
 
+import OfflineHeaderActions from "./OfflineHeaderActions";
 import HeaderNetworkStatus from "./HeaderNetworkStatus";
 import HeaderNotifications from "./HeaderNotifications";
 import HeaderProfile from "./HeaderProfile";
@@ -8,6 +9,7 @@ import Image from "next/image";
 import type { HeaderNotification, HeaderProps } from "./header.types";
 
 interface HeaderComponentProps extends HeaderProps {
+  offline?: boolean;
   notifications?: HeaderNotification[];
   unreadNotificationCount?: number;
   onMarkNotificationRead?: (id: string) => void;
@@ -16,6 +18,7 @@ interface HeaderComponentProps extends HeaderProps {
 
 export default function Header({
   dashboard: _dashboard,
+  offline = false,
   notifications: _notifications = [],
   unreadNotificationCount: _unreadNotificationCount,
   onMarkNotificationRead: _onMarkNotificationRead,
@@ -161,11 +164,13 @@ export default function Header({
               gap-1.5
             "
           >
+            {offline ? <OfflineHeaderActions/> : <>
             <HeaderNetworkStatus />
 
             <HeaderNotifications />
 
             <HeaderProfile />
+            </>}
           </div>
         </div>
 

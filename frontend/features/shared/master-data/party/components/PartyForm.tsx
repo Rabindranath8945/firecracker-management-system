@@ -25,6 +25,8 @@ interface PartyFormProps {
   loading?: boolean;
   defaultValues?: Partial<PartyFormValues>;
   onSubmit: (values: PartyFormValues) => Promise<void>;
+  offlineDraft?: boolean;
+  onCancel?: () => void;
 }
 
 export default function PartyForm({
@@ -33,6 +35,8 @@ export default function PartyForm({
   loading = false,
   defaultValues,
   onSubmit,
+  offlineDraft = false,
+  onCancel,
 }: PartyFormProps) {
   const router = useRouter();
 
@@ -70,14 +74,18 @@ export default function PartyForm({
         >
           <PartyHeader
             title={mode === "edit" ? config.editTitle : config.title}
-            description={config.description}
+            description={
+              offlineDraft
+                ? "Save a local draft. Server confirmation is required."
+                : config.description
+            }
             backLabel={config.plural}
             module={config.primaryType === "CUSTOMER" ? "customer" : "supplier"}
           />
 
           <PartyBasicInfo config={config} />
 
-          <PartyBusinessInfo config={config} />
+          <PartyBusinessInfo config={config} offlineDraft={offlineDraft} />
 
           <PartyAddress />
 
@@ -85,8 +93,8 @@ export default function PartyForm({
 
           <PartyFooter
             loading={loading}
-            saveLabel={config.saveButton}
-            onCancel={() => router.back()}
+            saveLabel={offlineDraft ? "Save local draft" : config.saveButton}
+            onCancel={onCancel ?? (() => router.back())}
           />
         </form>
       </div>

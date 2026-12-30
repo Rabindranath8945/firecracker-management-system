@@ -1,15 +1,18 @@
+import { cacheOnline } from "@/lib/phase18-cache";
 import api from "@/lib/api";
+import { collectPages } from "@/lib/phase18-pages";
 
 import type { Category } from "../types/category";
 
 import {
   deleteCategory as deleteOfflineCategory,
-  getCategories as getOfflineCategories,
-  getCategoryById as getOfflineCategoryById,
   saveCategories,
 } from "@/libs/offline/store/offline.storage";
 
-import { addToSyncQueue } from "@/libs/offline/sync/sync.queue";
+import {
+  taxonomyOfflineMode,
+  readCategories,
+} from "@/libs/offline/v2/taxonomy-client";
 
 /* -------------------------------------------------------------------------- */
 /* DTO                                                                        */
@@ -70,194 +73,57 @@ function normalizeCategory(category: BackendCategory): Category {
   };
 }
 
-/* -------------------------------------------------------------------------- */
-/* ONLINE STATUS                                                              */
-/* -------------------------------------------------------------------------- */
-
-function isOnline(): boolean {
-  if (typeof navigator === "undefined") {
-    return true;
-  }
-
-  return navigator.onLine;
+function onlineWrite() {
+  if (taxonomyOfflineMode())
+    throw new Error("Use the verified offline category draft form.");
 }
-
-/* -------------------------------------------------------------------------- */
-/* SERVICE                                                                    */
-/* -------------------------------------------------------------------------- */
-
 class CategoryService {
-  /* ------------------------------------------------------------------------ */
-  /* GET ALL                                                                  */
-  /* ------------------------------------------------------------------------ */
-
   async getCategories(): Promise<Category[]> {
-    if (!isOnline()) {
-      return getOfflineCategories();
-    }
-
-    try {
-      const response = await api.get<CategoryListResponse>("/categories");
-
-      const categories = response.data.data.items.map(normalizeCategory);
-
-      await saveCategories(categories);
-
-      return categories;
-    } catch (error) {
-      console.warn("Category API unavailable. Using offline data.", error);
-
-      return getOfflineCategories();
-    }
+    if (taxonomyOfflineMode()) return readCategories();
+    const rows = await collectPages(
+      async (page) =>
+        (
+          await api.get<CategoryListResponse>("/categories", {
+            params: { page, limit: 100 },
+          })
+        ).data.data,
+    );
+    const categories = rows.map(normalizeCategory);
+    await cacheOnline(() => saveCategories(categories));
+    return categories;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* GET BY ID                                                                */
-  /* ------------------------------------------------------------------------ */
-
   async getCategory(id: string): Promise<Category> {
-    if (!id || id === "undefined" || id === "null") {
-      throw new Error("Invalid category id.");
+    if (taxonomyOfflineMode()) {
+      const row = (await readCategories()).find((r) => r.id === id);
+      if (!row) throw new Error("Category not available in verified snapshot.");
+      return row;
     }
-
-    if (!isOnline()) {
-      const category = await getOfflineCategoryById(id);
-
-      if (!category) {
-        throw new Error("Category not found offline.");
-      }
-
-      return category;
-    }
-
-    try {
-      const response = await api.get<CategoryResponse>(`/categories/${id}`);
-
-      const category = normalizeCategory(response.data.data);
-
-      await saveCategories([category]);
-
-      return category;
-    } catch (error) {
-      console.warn("Category API unavailable. Using offline data.", error);
-
-      const category = await getOfflineCategoryById(id);
-
-      if (!category) {
-        throw error;
-      }
-
-      return category;
-    }
+    const row = normalizeCategory(
+      (await api.get<CategoryResponse>(`/categories/${id}`)).data.data,
+    );
+    await cacheOnline(() => saveCategories([row]));
+    return row;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* CREATE                                                                   */
-  /* ------------------------------------------------------------------------ */
-
   async create(data: CreateCategoryDto): Promise<Category> {
-    if (!isOnline()) {
-      const now = new Date().toISOString();
-
-      const localId = crypto.randomUUID();
-
-      const category: Category = {
-        id: localId,
-        categoryCode: `OFFLINE-${Date.now()}`,
-        name: data.name,
-        isActive: data.isActive ?? true,
-        productCount: 0,
-        createdAt: now,
-        updatedAt: now,
-        ...(data.description !== undefined
-          ? { description: data.description }
-          : {}),
-        ...(data.icon !== undefined ? { icon: data.icon } : {}),
-        ...(data.color !== undefined ? { color: data.color } : {}),
-      };
-
-      await saveCategories([category]);
-
-      await addToSyncQueue("CATEGORY", "CREATE", data, localId);
-
-      return category;
-    }
-
-    const response = await api.post<CategoryResponse>("/categories", data);
-
-    const category = normalizeCategory(response.data.data);
-
-    await saveCategories([category]);
-
-    return category;
+    onlineWrite();
+    const row = normalizeCategory(
+      (await api.post<CategoryResponse>("/categories", data)).data.data,
+    );
+    await cacheOnline(() => saveCategories([row]));
+    return row;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* UPDATE                                                                   */
-  /* ------------------------------------------------------------------------ */
-
   async update(id: string, data: UpdateCategoryDto): Promise<Category> {
-    if (!id || id === "undefined" || id === "null") {
-      throw new Error("Invalid category id.");
-    }
-
-    if (!isOnline()) {
-      const existing = await getOfflineCategoryById(id);
-
-      if (!existing) {
-        throw new Error("Category not found offline.");
-      }
-
-      const updated: Category = {
-        ...existing,
-        ...data,
-        id: existing.id,
-        updatedAt: new Date().toISOString(),
-      };
-
-      await saveCategories([updated]);
-
-      await addToSyncQueue("CATEGORY", "UPDATE", data, id);
-
-      return updated;
-    }
-
-    const response = await api.put<CategoryResponse>(`/categories/${id}`, data);
-
-    const category = normalizeCategory(response.data.data);
-
-    await saveCategories([category]);
-
-    return category;
+    onlineWrite();
+    const row = normalizeCategory(
+      (await api.put<CategoryResponse>(`/categories/${id}`, data)).data.data,
+    );
+    await cacheOnline(() => saveCategories([row]));
+    return row;
   }
-
-  /* ------------------------------------------------------------------------ */
-  /* DELETE                                                                   */
-  /* ------------------------------------------------------------------------ */
-
-  async delete(id: string): Promise<void> {
-    if (!id || id === "undefined" || id === "null") {
-      throw new Error("Invalid category id.");
-    }
-
-    if (!isOnline()) {
-      const existing = await getOfflineCategoryById(id);
-
-      if (!existing) {
-        throw new Error("Category not found offline.");
-      }
-
-      await deleteOfflineCategory(id);
-
-      await addToSyncQueue("CATEGORY", "DELETE", {}, id);
-
-      return;
-    }
-
+  async delete(id: string) {
+    onlineWrite();
     await api.delete(`/categories/${id}`);
-
-    await deleteOfflineCategory(id);
+    await cacheOnline(() => deleteOfflineCategory(id));
   }
 }
-
 export default new CategoryService();

@@ -6,7 +6,7 @@ import type { DashboardSummary } from "../types/dashboard.type";
 export const dashboardApi = {
   getDashboard() {
     return api.get<ApiResponse<DashboardSummary>>("/dashboard", {
-      timeout: 8000,
+      timeout: 30000,
     });
   },
 };

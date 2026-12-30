@@ -1,92 +1,58 @@
 "use client";
 
-import { ArrowLeft, Clock3, ReceiptText, Sparkles } from "lucide-react";
-import { useRouter } from "next/navigation";
-
-import { Button } from "@/components/ui/button";
-
+import {useEffect,useState} from "react";
+import {useRouter} from "next/navigation";
+import {ArrowLeft,Download} from "lucide-react";
+import {Button} from "@/components/ui/button";
 import PageContainer from "@/features/shared/ui/layout/PageContainer";
+import {useAuthStore} from "@/features/auth/store/auth.store";
+import {saveOrSharePdf} from "@/lib/report-files";
+import {reportService,type ExpenseReportResponse} from "../services/report.service";
 
-export default function ExpenseReportPage() {
-  const router = useRouter();
-
-  return (
-    <PageContainer className="space-y-6 pb-10">
-      {/* Back */}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => router.back()}
-        className="w-fit rounded-2xl shadow-sm"
-      >
-        <ArrowLeft className="mr-2 h-4 w-4" />
-        Back to Reports
-      </Button>
-
-      {/* Coming Soon Card */}
-      <div className="relative overflow-hidden rounded-3xl border bg-card shadow-sm">
-        {/* Top Accent */}
-        <div className="h-1 bg-gradient-to-r from-blue-600 via-cyan-500 to-indigo-500" />
-
-        <div className="flex min-h-[520px] items-center justify-center px-6 py-12">
-          <div className="max-w-xl text-center">
-            {/* Icon */}
-            <div className="relative mx-auto mb-7 flex h-24 w-24 items-center justify-center rounded-[2rem] bg-gradient-to-br from-blue-600 to-cyan-500 text-white shadow-xl">
-              <ReceiptText className="h-11 w-11" />
-
-              <div className="absolute -right-2 -top-2 flex h-9 w-9 items-center justify-center rounded-full bg-white text-blue-600 shadow-md">
-                <Sparkles className="h-4 w-4" />
-              </div>
-            </div>
-
-            {/* Badge */}
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-700">
-              <Clock3 className="h-4 w-4" />
-              Coming Soon
-            </div>
-
-            {/* Title */}
-            <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-              Expense Report
-            </h1>
-
-            {/* Description */}
-            <p className="mx-auto mt-4 max-w-lg text-base leading-7 text-muted-foreground">
-              Expense management and expense reporting are currently
-              unavailable.
-            </p>
-
-            <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-muted-foreground">
-              The Expense module is planned for a future update. Once it is
-              available, you will be able to track business expenses,
-              categories, spending and expense reports from here.
-            </p>
-
-            {/* Status */}
-            <div className="mx-auto mt-8 max-w-md rounded-2xl border border-blue-100 bg-blue-50/60 px-5 py-4">
-              <p className="text-sm font-semibold text-blue-800">
-                Currently Unavailable
-              </p>
-
-              <p className="mt-1 text-xs leading-5 text-blue-700/80">
-                Expense data is not available yet because the Expense module has
-                not been added to the system.
-              </p>
-            </div>
-
-            {/* Action */}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => router.back()}
-              className="mt-8 rounded-2xl px-6"
-            >
-              Back to Reports
-            </Button>
-          </div>
-        </div>
-      </div>
-    </PageContainer>
-  );
+const money=(v:number)=>v.toLocaleString("en-IN",{style:"currency",currency:"INR"});
+export default function ExpenseReportPage(){
+ const router=useRouter();
+ const identity=useAuthStore(s=>JSON.stringify([s.user?.id,s.user?.currentBusiness]));
+ const [from,setFrom]=useState(""),[to,setTo]=useState("");
+ const [rows,setRows]=useState<ExpenseReportResponse[]>([]);
+ const [loaded,setLoaded]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false),[exporting,setExporting]=useState(false);
+ const invalid=!!from&&!!to&&from>to;
+ useEffect(()=>{
+  let live=true;
+  setRows([]);setLoaded(false);setError("");setBusy(false);
+  if(invalid)return;
+  setBusy(true);
+  void reportService.getExpenseReport(from||undefined,to||undefined).then(data=>{
+   const u=useAuthStore.getState().user;
+   if(!live||JSON.stringify([u?.id,u?.currentBusiness])!==identity)return;
+   if(!Array.isArray(data)||data.some(x=>typeof x.amount!=="number"||!Number.isFinite(x.amount)||x.amount<0))throw new Error("Invalid expense report.");
+   setRows(data);setLoaded(true);
+  }).catch(()=>{if(live)setError("Unable to load expense report.");}).finally(()=>{if(live)setBusy(false);});
+  return()=>{live=false;};
+ },[identity,from,to,invalid]);
+ async function save(){
+  setExporting(true);setError("");
+  try{
+   const blob=await reportService.exportExpensePdf(from||undefined,to||undefined);
+   const u=useAuthStore.getState().user;
+   if(JSON.stringify([u?.id,u?.currentBusiness])!==identity)throw new Error("Workspace changed.");
+   await saveOrSharePdf(blob,"expense-report.pdf");
+  }catch{setError("Unable to export expense report.");}finally{setExporting(false);}
+ }
+ return <PageContainer className="space-y-4 pb-10">
+  <Button variant="outline" onClick={()=>router.push("/reports")}><ArrowLeft className="mr-2 h-4 w-4"/>Reports</Button>
+  <h1 className="text-2xl font-bold">Expense report</h1>
+  <section className="space-y-3 rounded-2xl border bg-card p-4">
+   <div className="grid grid-cols-2 gap-2">
+    <label className="text-sm">From<input type="date" className="block w-full rounded border bg-background p-2" value={from} onChange={e=>setFrom(e.target.value)}/></label>
+    <label className="text-sm">To<input type="date" className="block w-full rounded border bg-background p-2" value={to} onChange={e=>setTo(e.target.value)}/></label>
+   </div>
+   {invalid&&<p role="alert" className="text-sm text-red-600">End date must be on or after start date.</p>}
+   <Button disabled={invalid||busy||exporting||!loaded} onClick={()=>void save()}><Download className="mr-2 h-4 w-4"/> {exporting?"Preparing…":"Download / share PDF"}</Button>
+   {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
+   {busy&&<p>Loading expenses…</p>}
+   {loaded&&<div><p className="text-sm text-muted-foreground">Recorded expenses · {rows.length} records</p><p className="text-2xl font-bold">{money(rows.reduce((sum,r)=>sum+r.amount,0))}</p></div>}
+  </section>
+  {loaded&&<div className="divide-y rounded-2xl border bg-card">{rows.map((r,i)=><div className="flex items-start justify-between gap-3 p-3" key={r.id+"-"+i}><div><p className="font-medium">{r.category}</p><p className="text-xs text-muted-foreground">{r.expenseNo} · {new Date(r.date).toLocaleDateString("en-IN")}</p></div><span className="font-semibold">{money(r.amount)}</span></div>)}{rows.length===0&&<p className="p-3">No expenses in this date range.</p>}</div>}
+ </PageContainer>;
 }

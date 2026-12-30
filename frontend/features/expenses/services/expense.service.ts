@@ -1,41 +1,83 @@
-import { expenses } from "../data/expenses";
-
-export { expenses };
-
-export function getExpenseById(id: string) {
-  return expenses.find((expense) => expense.id === id);
-}
-
-export function getTotalExpenses() {
-  return expenses.reduce((total, expense) => total + expense.amount, 0);
-}
-
-export function getPaidExpenses() {
-  return expenses.filter((expense) => expense.status === "PAID");
-}
-
-export function getPendingExpenses() {
-  return expenses.filter((expense) => expense.status === "PENDING");
-}
-
-export function getCancelledExpenses() {
-  return expenses.filter((expense) => expense.status === "CANCELLED");
-}
-
-export function getTodayExpenses() {
-  const today = new Date().toISOString().split("T")[0];
-
-  return expenses.filter((expense) => expense.date === today);
-}
-
-export function getMonthlyExpenses() {
-  const currentMonth = new Date().toISOString().slice(0, 7);
-
-  return expenses.filter((expense) => expense.date.startsWith(currentMonth));
-}
-
-export function getYearlyExpenses() {
-  const currentYear = new Date().getFullYear().toString();
-
-  return expenses.filter((expense) => expense.date.startsWith(currentYear));
+import api from "@/lib/api";
+import { collectPages } from "@/lib/phase18-pages";
+import type { Expense } from "../types/expense";
+import type { ExpenseFormValues } from "../components/ExpenseForm";
+export const expenseCategories = [
+  "Electricity",
+  "Fuel",
+  "Internet",
+  "Maintenance",
+  "Miscellaneous",
+  "Office",
+  "Rent",
+  "Repair",
+  "Salary",
+  "Transport",
+] as const;
+type Row = {
+  _id: string;
+  expenseNo: string;
+  title: string;
+  category: string;
+  expenseDate: string;
+  notes?: string;
+  amount: number;
+  paymentMethod: Expense["paymentMethod"];
+  isActive: boolean;
+};
+const map = (r: Row): Expense => ({
+  id: r._id,
+  expenseNo: r.expenseNo,
+  title: r.title,
+  category: r.category,
+  date: r.expenseDate.slice(0, 10),
+  ...(r.notes !== undefined ? { description: r.notes } : {}),
+  amount: r.amount,
+  paymentMethod: r.paymentMethod,
+  isActive: r.isActive,
+  status: r.isActive ? "PAID" : "CANCELLED",
+});
+const body = (v: ExpenseFormValues) => ({
+  title: v.title.trim(),
+  category: v.category,
+  expenseDate: v.date,
+  notes: v.description.trim(),
+  amount: v.amount,
+  paymentMethod: v.paymentMethod,
+});
+export const expenseService = {
+  async list() {
+    const rows = await collectPages<Row>(async (page) => {
+      const {
+        data: { data },
+      } = await api.get<{
+        data: { items: Row[]; pagination: { totalPages: number } };
+      }>("/expenses", { params: { page, limit: 100, isActive: true } });
+      return { items: data.items, totalPages: data.pagination.totalPages };
+    });
+    return rows.map(map);
+  },
+  async get(id: string) {
+    const r = await api.get<{ data: Row }>(
+      `/expenses/${encodeURIComponent(id)}`,
+    );
+    return map(r.data.data);
+  },
+  async create(v: ExpenseFormValues) {
+    await api.post("/expenses", body(v));
+  },
+  async update(id: string, v: ExpenseFormValues) {
+    await api.put(`/expenses/${encodeURIComponent(id)}`, body(v));
+  },
+  async remove(id: string) {
+    await api.delete(`/expenses/${encodeURIComponent(id)}`);
+  },
+};
+export function localDate() {
+  const d = new Date();
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
 }

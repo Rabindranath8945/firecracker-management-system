@@ -154,7 +154,7 @@ export default function SaleDetailsPage({ saleId }: SaleDetailsPageProps) {
               return;
             }
 
-            router.push(`/sales/${sale._id}/print`);
+            router.push(`/sales/print?id=${encodeURIComponent(sale._id)}`);
           }}
         >
           <Printer className="mr-2 h-4 w-4" />

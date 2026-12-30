@@ -1,21 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-
-import { supplierApi } from "../api/suppliers.api";
-
+import { getSuppliers } from "../services/supplier.service";
+import { useAuthStore } from "@/features/auth/store/auth.store";
 export function useSuppliers() {
+  const business = useAuthStore((s) => s.user?.currentBusiness);
   return useQuery({
-    queryKey: ["suppliers"],
-
-    queryFn: async () => {
-      const response = await supplierApi.getAll({
-        page: 1,
-        limit: 100,
-        sort: "name",
-        order: "asc",
-        isActive: true,
-      });
-
-      return response.data.data.items;
-    },
+    queryKey: ["suppliers", business],
+    enabled: !!business,
+    queryFn: async () => (await getSuppliers()).items.filter((s) => s.isActive),
   });
 }

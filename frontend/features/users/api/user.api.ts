@@ -30,18 +30,18 @@ export const userApi = {
   },
 
   updateAppLock(enabled: boolean) {
-    return api.patch("/users/me/app-lock", {
+    return api.patch("/users/app-lock", {
       enabled,
     });
   },
 
   setCurrentBusiness(businessId: string) {
-    return api.patch("/users/me/business", {
+    return api.patch("/users/business", {
       businessId,
     });
   },
 
   completeOnboarding() {
-    return api.patch("/users/me/onboarding");
+    return api.patch("/users/onboarding");
   },
 };

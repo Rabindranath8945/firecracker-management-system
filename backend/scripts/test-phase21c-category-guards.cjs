@@ -1,0 +1,14 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {validPlan,readFrames,sameMaps,compare,safeUri,COLLECTIONS}=require("./check-phase21c-category.cjs");
+const body={businessId:"1".repeat(24),changes:[{id:"12345678-1234-4234-8234-123456789abc",entity:"CATEGORY",operation:"CREATE",createdAt:"2026-12-28T00:00:00.000Z",data:{name:"New category",description:"",isActive:true}}]};
+assert(validPlan(body));assert(!validPlan({...body,changes:[{...body.changes[0],entity:"SALE"}]}));assert(!validPlan({...body,changes:[...body.changes,...body.changes]}));
+assert(!validPlan({...body,changes:[{...body.changes[0],data:{...body.changes[0].data,businessId:body.businessId}}]}));
+assert.equal(readFrames(Buffer.from([5,0,0,0,0]),b=>b.length)[0],5);assert.throws(()=>readFrames(Buffer.from([6,0,0,0,0]),b=>b));
+assert(sameMaps(new Map([["x","1"]]),new Map([["x","1"]])));
+const snap=()=>Object.fromEntries(COLLECTIONS.map(n=>[n,{docs:new Map([["old","hash"]]),indexes:"same"}]));
+const a=snap(),b=snap();b.categories.docs.set("new","hash");b.sync_receipts.docs.set("receipt","hash");
+compare(a,b,{categories:"new",sync_receipts:"receipt"});
+b.sales.docs.set("old","changed");assert.throws(()=>compare(a,b,{categories:"new",sync_receipts:"receipt"}));
+assert.throws(()=>safeUri("mongodb://127.0.0.1/anything"));assert.throws(()=>safeUri("mongodb+srv://x:y@cluster0.pxwai6u.mongodb.net/firecracker_management?tls=false"));
+console.log("PHASE 21C1 GUARD CONTRACT TESTS PASSED — NO DATABASE CONNECTION");

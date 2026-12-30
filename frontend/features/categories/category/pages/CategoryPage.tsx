@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  taxonomyOfflineMode,
+  saveTaxonomyDraft,
+} from "@/libs/offline/v2/taxonomy-client";
+import { toast } from "sonner";
+
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -66,7 +72,9 @@ export default function CategoryPage() {
 
       setCategories([]);
 
-      setError("Unable to load categories.");
+      setError(
+        error instanceof Error ? error.message : "Unable to load categories.",
+      );
     } finally {
       setLoading(false);
     }
@@ -176,6 +184,23 @@ export default function CategoryPage() {
     try {
       setDeleteLoading(true);
 
+      if (taxonomyOfflineMode()) {
+        await saveTaxonomyDraft(
+          "CATEGORY",
+          "DELETE",
+          {},
+          selectedCategory.id,
+          selectedCategory.snapshotRevision,
+        );
+        toast.success(
+          "Deactivation draft saved locally. Server record remains unchanged.",
+        );
+        setDeleteOpen(false);
+        setSelectedCategory(null);
+        return;
+      }
+      if (selectedCategory.snapshotRevision)
+        throw new Error("Reconnect and reopen the list before deleting.");
       await CategoryService.delete(selectedCategory.id);
 
       setCategories((currentCategories) =>
@@ -188,6 +213,7 @@ export default function CategoryPage() {
 
       setSelectedCategory(null);
     } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Delete failed.");
       console.error("Failed to delete category:", error);
     } finally {
       setDeleteLoading(false);
@@ -338,7 +364,7 @@ export default function CategoryPage() {
 
             <StatCard
               label="Products"
-              value={stats.products}
+              value={taxonomyOfflineMode() ? "—" : stats.products}
               description="Assigned"
               icon={<Package className="h-5 w-5" />}
               iconClass="bg-violet-50 text-violet-600"
@@ -572,6 +598,7 @@ export default function CategoryPage() {
         entityName={selectedCategory?.name ?? ""}
         loading={deleteLoading}
         onConfirm={confirmDelete}
+        draftOnly={taxonomyOfflineMode()}
       />
 
       {/* -------------------------------------------------------------------- */}
@@ -580,8 +607,16 @@ export default function CategoryPage() {
 
       <ProgressDialog
         open={deleteLoading}
-        title="Deleting Category"
-        description="Please wait while we delete the category."
+        title={
+          taxonomyOfflineMode()
+            ? "Saving deactivation draft"
+            : "Deleting Category"
+        }
+        description={
+          taxonomyOfflineMode()
+            ? "Saving locally; no server record is changed."
+            : "Please wait while we delete the record."
+        }
       />
     </>
   );
@@ -722,7 +757,7 @@ function CategoryCard({ category, onEdit, onDelete }: CategoryCardProps) {
             </span>
 
             <span className="text-sm font-bold text-slate-800 dark:text-foreground">
-              {productCount}
+              {category.snapshotRevision ? "—" : productCount}
             </span>
           </div>
 
@@ -808,7 +843,7 @@ function CategoryCard({ category, onEdit, onDelete }: CategoryCardProps) {
 
 interface StatCardProps {
   label: string;
-  value: number;
+  value: number | string;
   description: string;
   icon: React.ReactNode;
   iconClass: string;

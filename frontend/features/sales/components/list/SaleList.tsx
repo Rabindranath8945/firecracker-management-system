@@ -100,7 +100,7 @@ export function SaleList({
             key={sale._id}
             className="cursor-pointer"
             onClick={() => {
-              router.push(`/sales/${sale._id}`);
+              router.push(`/sales/view?id=${encodeURIComponent(sale._id)}`);
             }}
           >
             <SaleCard

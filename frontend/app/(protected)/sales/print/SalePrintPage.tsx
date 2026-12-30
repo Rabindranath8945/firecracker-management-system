@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -10,574 +10,531 @@ import {
   Share2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-
-import {
-  getOfflineSettings,
-  saveOfflineSettings,
-} from "@/libs/offline/store/offline.settings";
+import { Capacitor } from "@capacitor/core";
 
 import { Button } from "@/components/ui/button";
 import api from "@/lib/api";
-
-import SalesService from "@/features/sales/services/sales.service";
-import { generateSalePDF } from "@/features/sales/pdf/generateSalePDF";
+import { saveOrSharePdf } from "@/lib/report-files";
+import { useAuthStore } from "@/features/auth/store/auth.store";
+import { useOfflineSessionStore } from "@/features/auth/store/offline-session.store";
+import {
+  generateSalePDF,
+  type BusinessSettings,
+  type InvoiceSettings,
+  type TaxSettings,
+} from "@/features/sales/pdf/generateSalePDF";
 import type { Sale } from "@/features/sales/types/Sales.types";
 
 interface SalePrintPageProps {
-  params: Promise<{
-    id: string;
-  }>;
+  saleId: string;
 }
 
 interface SettingsData {
-  business: {
-    name?: string;
-    ownerName?: string;
-    logo?: string;
-    businessType?: string;
-    gstNo?: string;
-    panNo?: string;
-    phone?: string;
-    email?: string;
-    website?: string;
-    address?: string;
-    city?: string;
-    state?: string;
-    pincode?: string;
-  };
-
-  invoice: {
-    prefix?: string;
-    nextNumber?: number;
-    footer?: string;
-    terms?: string;
-    showLogo?: boolean;
-    showGST?: boolean;
-    showCustomerMobile?: boolean;
-    showCustomerAddress?: boolean;
-  };
-
-  tax: {
-    enabled?: boolean;
-    defaultGST?: number;
-    taxType?: string;
-    currency?: string;
-    currencySymbol?: string;
-  };
+  business: BusinessSettings;
+  invoice: InvoiceSettings;
+  tax: TaxSettings;
 }
 
-export default function SalePrintPage({ params }: SalePrintPageProps) {
+interface PreparedInvoice {
+  scope: string;
+  sale: Sale;
+  settings: SettingsData;
+  blob: Blob;
+  url: string;
+  filename: string;
+}
+
+interface InvoiceFailure {
+  scope: string;
+  message: string;
+}
+
+const MAX_PDF_SIZE = 30 * 1024 * 1024;
+
+function isValidSaleId(value: string): boolean {
+  return /^[a-f0-9]{24}$/i.test(value);
+}
+
+function messageFrom(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+async function fetchSettings(signal: AbortSignal): Promise<SettingsData> {
+  const response = await api.get<{
+    success: boolean;
+    data: SettingsData;
+  }>("/settings", { signal });
+
+  const settings = response.data?.data;
+
+  if (
+    !response.data?.success ||
+    !settings?.business ||
+    !settings.invoice ||
+    !settings.tax
+  ) {
+    throw new Error("Business settings are unavailable.");
+  }
+
+  return settings;
+}
+
+async function verifyPdf(blob: Blob): Promise<void> {
+  if (
+    !(blob instanceof Blob) ||
+    blob.size < 5 ||
+    blob.size > MAX_PDF_SIZE ||
+    (await blob.slice(0, 5).text()) !== "%PDF-"
+  ) {
+    throw new Error("The invoice PDF is invalid or too large.");
+  }
+}
+
+export default function SalePrintPage({ saleId }: SalePrintPageProps) {
   const router = useRouter();
 
-  const [saleId, setSaleId] = useState("");
+  const id = saleId.trim().toLowerCase();
+  const validId = isValidSaleId(id);
 
-  const [sale, setSale] = useState<Sale | null>(null);
-  const [settings, setSettings] = useState<SettingsData | null>(null);
+  const userId = useAuthStore((state) => state.user?.id);
+  const businessId = useAuthStore((state) => state.user?.currentBusiness);
+  const authorized = useAuthStore(
+    (state) => state.isAuthenticated && state.user?.isActive === true,
+  );
+  const mode = useOfflineSessionStore((state) => state.mode);
 
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [native, setNative] = useState<boolean | null>(null);
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(true);
-  const [sharing, setSharing] = useState(false);
+  const [prepared, setPrepared] = useState<PreparedInvoice | null>(null);
+  const [failure, setFailure] = useState<InvoiceFailure | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
+  const [exporting, setExporting] = useState(false);
 
-  const [error, setError] = useState("");
+  const exportLock = useRef(false);
+  const mounted = useRef(false);
 
-  /* ---------------------------------------------------------------------- */
-  /* Load sale + business                                                   */
-  /* ---------------------------------------------------------------------- */
+  const scope = JSON.stringify([
+    id,
+    userId,
+    businessId,
+    authorized,
+    mode,
+    online,
+    attempt,
+  ]);
+
+  const allowed =
+    validId &&
+    authorized &&
+    Boolean(userId && businessId) &&
+    mode === "online" &&
+    online === true;
+
+  const isCurrentWorkspace = useCallback((): boolean => {
+    const auth = useAuthStore.getState();
+
+    return (
+      validId &&
+      Boolean(userId && businessId) &&
+      auth.isAuthenticated &&
+      auth.user?.isActive === true &&
+      auth.user.id === userId &&
+      auth.user.currentBusiness === businessId &&
+      useOfflineSessionStore.getState().mode === "online" &&
+      typeof navigator !== "undefined" &&
+      navigator.onLine
+    );
+  }, [validId, userId, businessId]);
+
+  /* Detect native Android and network state. */
   useEffect(() => {
-    let cancelled = false;
+    mounted.current = true;
+    setNative(Capacitor.isNativePlatform());
 
-    async function resolveParams() {
-      const resolvedParams = await params;
+    const updateNetwork = () => setOnline(navigator.onLine);
 
-      if (!cancelled) {
-        setSaleId(resolvedParams.id);
-      }
-    }
-
-    void resolveParams();
+    updateNetwork();
+    window.addEventListener("online", updateNetwork);
+    window.addEventListener("offline", updateNetwork);
 
     return () => {
-      cancelled = true;
+      mounted.current = false;
+      window.removeEventListener("online", updateNetwork);
+      window.removeEventListener("offline", updateNetwork);
     };
-  }, [params]);
+  }, []);
 
+  /* Load the verified sale and settings, then prepare a single PDF. */
   useEffect(() => {
-    let mounted = true;
+    const controller = new AbortController();
+    let objectUrl: string | null = null;
 
-    async function loadData() {
-      try {
-        setLoading(true);
-        setGenerating(true);
-        setError("");
+    setPrepared(null);
+    setFailure(null);
+    setActionError("");
+    setActionNotice("");
 
-        const [saleResponse, settingsResponse] = await Promise.all([
-          SalesService.getSale(saleId),
-          fetchSettings(),
-        ]);
+    if (allowed && native !== null) {
+      const stillCurrent = (): boolean =>
+        !controller.signal.aborted && isCurrentWorkspace();
 
-        if (!mounted) {
-          return;
-        }
+      async function prepareInvoice() {
+        try {
+          if (!stillCurrent()) return;
 
-        setSale(saleResponse);
-        setSettings(settingsResponse);
+          const [response, settings] = await Promise.all([
+            api.get<{ success: boolean; data: Sale }>(`/sales/${id}`, {
+              signal: controller.signal,
+            }),
+            fetchSettings(controller.signal),
+          ]);
 
-        // Generate PDF using the actual backend settings
-        const pdfBlob = await generateSalePDF(
-          saleResponse,
-          settingsResponse.business,
-          settingsResponse.invoice,
-          settingsResponse.tax,
-        );
+          if (!stillCurrent()) return;
 
-        if (!mounted) {
-          return;
-        }
+          const sale = response.data?.data;
 
-        const url = URL.createObjectURL(pdfBlob);
+          if (
+            !response.data?.success ||
+            !sale ||
+            String(sale._id).toLowerCase() !== id
+          ) {
+            throw new Error("Invoice could not be verified.");
+          }
 
-        setPdfUrl(url);
-      } catch (err) {
-        console.error("Failed to prepare invoice:", err);
-
-        if (mounted) {
-          setError(
-            err instanceof Error ? err.message : "Unable to prepare invoice.",
+          const blob = await generateSalePDF(
+            sale,
+            settings.business,
+            settings.invoice,
+            settings.tax,
           );
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false);
-          setGenerating(false);
+
+          await verifyPdf(blob);
+
+          if (!stillCurrent()) return;
+
+          objectUrl = URL.createObjectURL(blob);
+
+          const filename =
+            (String(sale.invoiceNo || "")
+              .replace(/[^a-zA-Z0-9_-]/g, "_")
+              .slice(0, 100) || id) + ".pdf";
+
+          setPrepared({
+            scope,
+            sale,
+            settings,
+            blob,
+            url: objectUrl,
+            filename,
+          });
+        } catch (error) {
+          if (!stillCurrent()) return;
+
+          setFailure({
+            scope,
+            message: messageFrom(error, "Unable to prepare invoice."),
+          });
         }
       }
+
+      void prepareInvoice();
     }
 
-    if (saleId) {
-      void loadData();
-    }
-
+    /* Cancel stale HTTP requests and revoke the owned preview URL. */
     return () => {
-      mounted = false;
-    };
-  }, [saleId]);
+      controller.abort();
 
-  /* ---------------------------------------------------------------------- */
-  /* Cleanup PDF URL                                                        */
-  /* ---------------------------------------------------------------------- */
-
-  useEffect(() => {
-    return () => {
-      if (pdfUrl) {
-        URL.revokeObjectURL(pdfUrl);
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [pdfUrl]);
+  }, [allowed, id, native, scope, isCurrentWorkspace]);
 
-  /* ---------------------------------------------------------------------- */
-  /* Print                                                                  */
-  /* ---------------------------------------------------------------------- */
+  const invoice = allowed && prepared?.scope === scope ? prepared : null;
 
-  function handlePrint() {
-    if (!pdfUrl) {
-      return;
-    }
+  const error = failure?.scope === scope ? failure.message : null;
 
-    const printWindow = window.open(pdfUrl, "_blank", "noopener,noreferrer");
+  const initializing = online === null || native === null;
+  const loading = allowed && !invoice && !error;
 
-    if (!printWindow) {
-      setError("Please allow pop-ups to print the invoice.");
-    }
-  }
+  const goBack = () => {
+    router.replace(
+      validId ? `/sales/view?id=${encodeURIComponent(id)}` : "/sales",
+    );
+  };
 
-  /* ---------------------------------------------------------------------- */
-  /* Download                                                               */
-  /* ---------------------------------------------------------------------- */
-
-  function handleDownload() {
-    if (!pdfUrl || !sale) {
-      return;
-    }
+  /* Browser opens its own PDF viewer; Android uses the native share sheet. */
+  function openBrowserPdf() {
+    if (!invoice || exportLock.current || !isCurrentWorkspace()) return;
 
     const link = document.createElement("a");
-
-    link.href = pdfUrl;
-    link.download = `${sale.invoiceNo}.pdf`;
+    link.href = invoice.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
 
     document.body.appendChild(link);
-
-    link.click();
-
-    document.body.removeChild(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+    }
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* WhatsApp                                                               */
-  /* ---------------------------------------------------------------------- */
+  /* Save/share the already generated PDF, without navigation or reloading. */
+  async function exportInvoice(action: "download" | "share") {
+    if (!invoice || exportLock.current || !isCurrentWorkspace()) return;
 
-  async function handleWhatsApp() {
-    if (!sale || !settings || sharing) {
-      return;
-    }
+    exportLock.current = true;
+    setExporting(true);
+    setActionError("");
+    setActionNotice("");
 
     try {
-      setSharing(true);
-      setError("");
-
-      const customerName = sale.customer?.name?.trim() || "Customer";
-
-      const mobile = sale.customer?.mobile?.replace(/\D/g, "") || "";
-
-      const businessName = settings.business.name?.trim() || "Business";
-
-      const currency = settings.tax.currencySymbol || "₹";
-
-      const amount = sale.grandTotal.toLocaleString("en-IN", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      });
-
-      const message = [
-        `Hello ${customerName},`,
-        "",
-        `Thank you for shopping with ${businessName}.`,
-        "",
-        `Invoice: ${sale.invoiceNo}`,
-        `Date: ${new Date(sale.saleDate).toLocaleDateString("en-IN")}`,
-        `Amount: ${currency}${amount}`,
-        `Payment: ${sale.payment.method}`,
-        "",
-        settings.invoice.footer?.trim() || "Thank you for your business!",
-      ].join("\n");
-
-      /*
-       * ------------------------------------------------------------
-       * Try native file sharing first
-       * ------------------------------------------------------------
-       */
-
-      if (pdfUrl && typeof navigator !== "undefined" && "share" in navigator) {
-        const response = await fetch(pdfUrl);
-
-        const blob = await response.blob();
-
-        const file = new File([blob], `${sale.invoiceNo}.pdf`, {
-          type: "application/pdf",
-        });
-
-        const shareNavigator = navigator as Navigator & {
-          canShare?: (data: ShareData) => boolean;
-        };
-
-        const shareData: ShareData = {
-          title: `Invoice ${sale.invoiceNo}`,
-          text: message,
-          files: [file],
-        };
-
-        const canShareFiles =
-          typeof shareNavigator.canShare === "function"
-            ? shareNavigator.canShare(shareData)
-            : false;
-
-        if (canShareFiles) {
-          await navigator.share(shareData);
-          return;
-        }
-      }
-
-      /*
-       * ------------------------------------------------------------
-       * WhatsApp fallback
-       * ------------------------------------------------------------
-       */
-
-      const whatsappUrl = mobile
-        ? `https://wa.me/${mobile}?text=${encodeURIComponent(message)}`
-        : `https://wa.me/?text=${encodeURIComponent(message)}`;
-
-      window.open(whatsappUrl, "_blank", "noopener,noreferrer");
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if (native) {
+        await saveOrSharePdf(invoice.blob, invoice.filename);
         return;
       }
 
-      console.error("WhatsApp sharing failed:", err);
+      if (action === "share") {
+        const file = new File([invoice.blob], invoice.filename, {
+          type: "application/pdf",
+        });
+        const data: ShareData = {
+          title: `Invoice ${invoice.sale.invoiceNo}`,
+          files: [file],
+        };
 
-      setError("Unable to share the invoice.");
+        if (
+          typeof navigator.share === "function" &&
+          typeof navigator.canShare === "function" &&
+          navigator.canShare(data)
+        ) {
+          await navigator.share(data);
+          return;
+        }
+      }
+
+      await saveOrSharePdf(invoice.blob, invoice.filename);
+
+      if (action === "share" && mounted.current && isCurrentWorkspace()) {
+        setActionNotice(
+          "PDF downloaded. Attach it manually in WhatsApp or another app.",
+        );
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
+
+      if (mounted.current && isCurrentWorkspace()) {
+        setActionError(messageFrom(error, "Unable to export the invoice."));
+      }
     } finally {
-      setSharing(false);
+      exportLock.current = false;
+      if (mounted.current) setExporting(false);
     }
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* Loading                                                                */
-  /* ---------------------------------------------------------------------- */
-
-  if (loading) {
+  /* Loading state */
+  if (initializing || loading) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <div className="flex flex-col items-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-violet-100">
-            <Loader2 className="h-7 w-7 animate-spin text-violet-600" />
-          </div>
-
-          <h2 className="mt-5 text-lg font-black text-slate-900">
-            Preparing Invoice
-          </h2>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Fetching sale and business details...
-          </p>
-        </div>
-      </main>
-    );
-  }
-
-  /* ---------------------------------------------------------------------- */
-  /* Error                                                                  */
-  /* ---------------------------------------------------------------------- */
-
-  if (!sale) {
-    return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-slate-100 px-5 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-red-100">
-          <span className="text-2xl">!</span>
-        </div>
-
-        <h2 className="mt-5 text-xl font-black text-slate-900">
-          Invoice Not Found
-        </h2>
-
-        <p className="mt-2 max-w-sm text-sm text-slate-500">
-          {error || "Unable to load this invoice."}
+      <main className="flex min-h-[60vh] flex-col items-center justify-center bg-slate-50 px-5 text-center dark:bg-background">
+        <Loader2 className="h-9 w-9 animate-spin text-violet-600" />
+        <h2 className="mt-5 text-lg font-bold">Preparing Invoice</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Verifying sale and generating the A4 PDF…
         </p>
-
         <Button
           type="button"
           variant="outline"
+          onClick={goBack}
           className="mt-5 rounded-xl"
-          onClick={() => router.back()}
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
-          Go Back
+          Back to sale
         </Button>
       </main>
     );
   }
 
-  /* ---------------------------------------------------------------------- */
-  /* Page                                                                   */
-  /* ---------------------------------------------------------------------- */
+  /* Never display or export an unverified workspace's invoice. */
+  if (!invoice) {
+    const explanation = !validId
+      ? "Invalid invoice ID."
+      : !authorized || !userId || !businessId
+        ? "Your business access could not be verified."
+        : !allowed
+          ? "Connect to the internet and verify your business before printing."
+          : error || "Unable to prepare the invoice.";
+
+    return (
+      <main className="flex min-h-[60vh] flex-col items-center justify-center bg-slate-50 px-5 text-center dark:bg-background">
+        <h2 className="text-xl font-bold">Invoice unavailable</h2>
+        <p role="alert" className="mt-2 max-w-sm text-sm text-muted-foreground">
+          {explanation}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button type="button" variant="outline" onClick={goBack}>
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Go back
+          </Button>
+          {allowed && (
+            <Button
+              type="button"
+              onClick={() => setAttempt((value) => value + 1)}
+            >
+              Try again
+            </Button>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  const { sale, settings } = invoice;
+  const currency = settings.tax.currencySymbol || "₹";
 
   return (
-    <main className="min-h-screen bg-slate-100">
-      {/* ------------------------------------------------------------------ */}
-      {/* Header                                                             */}
-      {/* ------------------------------------------------------------------ */}
-
-      <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1100px] items-center justify-between gap-3 px-4 py-3">
-          {/* Back */}
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => router.back()}
-            className="h-10 w-10 rounded-xl"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-
-          {/* Title */}
-
-          <div className="min-w-0 text-center">
-            <p className="text-sm font-black text-slate-900">Invoice Preview</p>
-
-            <p className="text-[10px] text-slate-400">{sale.invoiceNo}</p>
+    <main className="min-h-screen bg-slate-100 dark:bg-background">
+      <header className="border-b bg-background">
+        <div className="mx-auto max-w-[1100px] space-y-3 px-4 py-4">
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Back to sale"
+              onClick={goBack}
+              className="shrink-0 rounded-xl"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+            <div className="min-w-0">
+              <h1 className="text-base font-bold">Invoice Preview</h1>
+              <p className="truncate text-xs text-muted-foreground">
+                {sale.invoiceNo}
+              </p>
+            </div>
           </div>
-
-          {/* Actions */}
-
-          <div className="flex items-center gap-2">
+          {native ? (
             <Button
               type="button"
-              variant="outline"
-              onClick={handleWhatsApp}
-              disabled={sharing || generating}
-              className="
-                h-10
-                rounded-xl
-                border-emerald-200
-                bg-emerald-50
-                px-3
-                font-bold
-                text-emerald-700
-                hover:bg-emerald-100
-              "
+              disabled={exporting}
+              onClick={() => void exportInvoice("share")}
+              className="w-full rounded-xl bg-violet-600 font-bold text-white hover:bg-violet-700"
             >
-              {sharing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Share2 className="h-4 w-4" />
-              )}
-
-              <span className="ml-2 hidden sm:inline">WhatsApp</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleDownload}
-              disabled={generating || !pdfUrl}
-              className="h-10 rounded-xl px-3 font-bold"
-            >
-              <Download className="h-4 w-4" />
-
-              <span className="ml-2 hidden sm:inline">PDF</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handlePrint}
-              disabled={generating || !pdfUrl}
-              className="
-                h-10
-                rounded-xl
-                bg-violet-600
-                px-4
-                font-bold
-                shadow-lg
-                shadow-violet-200
-                hover:bg-violet-700
-              "
-            >
-              {generating ? (
+              {exporting ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
                 <Printer className="mr-2 h-4 w-4" />
               )}
-              Print A4
+              {exporting ? "Preparing PDF…" : "Print / share PDF"}
             </Button>
-          </div>
-        </div>
-      </header>
-
-      {/* ------------------------------------------------------------------ */}
-      {/* Status                                                             */}
-      {/* ------------------------------------------------------------------ */}
-
-      <div className="mx-auto max-w-[1100px] px-4 pt-5">
-        {generating ? (
-          <div className="flex items-center gap-3 rounded-2xl border border-violet-100 bg-white px-4 py-3 shadow-sm">
-            <Loader2 className="h-4 w-4 animate-spin text-violet-600" />
-
-            <div>
-              <p className="text-xs font-bold text-slate-900">
-                Generating A4 invoice
-              </p>
-
-              <p className="text-[10px] text-slate-400">Please wait...</p>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            </div>
-
-            <div>
-              <p className="text-xs font-bold text-emerald-800">
-                Invoice ready
-              </p>
-
-              <p className="text-[10px] text-emerald-600">
-                A4 PDF generated successfully
-              </p>
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="mt-3 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
-            {error}
-          </div>
-        )}
-      </div>
-
-      {/* ------------------------------------------------------------------ */}
-      {/* PDF Preview                                                        */}
-      {/* ------------------------------------------------------------------ */}
-
-      <section className="mx-auto max-w-[1100px] px-4 py-5">
-        <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-200/60">
-          {pdfUrl ? (
-            <iframe
-              src={pdfUrl}
-              title={`Invoice ${sale.invoiceNo}`}
-              className="h-[calc(100vh-210px)] min-h-[700px] w-full border-0"
-            />
           ) : (
-            <div className="flex min-h-[700px] items-center justify-center">
-              <div className="text-center">
-                <Loader2 className="mx-auto h-7 w-7 animate-spin text-violet-600" />
-
-                <p className="mt-3 text-sm font-bold text-slate-900">
-                  Creating invoice...
-                </p>
-              </div>
+            <div className="grid grid-cols-3 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={exporting}
+                onClick={() => void exportInvoice("share")}
+              >
+                <Share2 className="mr-1 h-4 w-4" />
+                Share
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={exporting}
+                onClick={() => void exportInvoice("download")}
+              >
+                <Download className="mr-1 h-4 w-4" />
+                PDF
+              </Button>
+              <Button
+                type="button"
+                disabled={exporting}
+                onClick={openBrowserPdf}
+                className="bg-violet-600 text-white hover:bg-violet-700"
+              >
+                <Printer className="mr-1 h-4 w-4" />
+                Print
+              </Button>
             </div>
           )}
         </div>
-      </section>
+      </header>
+
+      <div className="mx-auto max-w-[1100px] space-y-4 px-4 py-5">
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800"
+        >
+          <CheckCircle2 className="h-5 w-5 shrink-0" />
+          <div className="text-sm">
+            <p className="font-bold">Invoice ready</p>
+            <p className="text-xs">A4 PDF generated successfully</p>
+          </div>
+        </div>
+
+        {actionError && (
+          <p
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          >
+            {actionError}
+          </p>
+        )}
+        {actionNotice && (
+          <p role="status" className="rounded-xl border bg-card p-3 text-sm">
+            {actionNotice}
+          </p>
+        )}
+
+        <section className="overflow-hidden rounded-3xl border bg-card shadow-sm">
+          {native ? (
+            <div className="space-y-4 p-5">
+              <h2 className="text-lg font-bold">
+                {settings.business.name || "Business invoice"}
+              </h2>
+              <dl className="space-y-3 text-sm">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-muted-foreground">Invoice</dt>
+                  <dd className="font-semibold">{sale.invoiceNo}</dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-muted-foreground">Date</dt>
+                  <dd>
+                    {new Date(sale.saleDate).toLocaleDateString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2 border-t pt-3 text-base">
+                  <dt className="font-semibold">Total</dt>
+                  <dd className="font-black">
+                    {currency}
+                    {sale.grandTotal.toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-sm text-muted-foreground">
+                Tap Print / share PDF and select an installed PDF, printing or
+                messaging app (such as WhatsApp).
+              </p>
+            </div>
+          ) : (
+            <iframe
+              src={invoice.url}
+              title={`Invoice ${sale.invoiceNo}`}
+              className="h-[calc(100vh-210px)] min-h-[500px] w-full border-0"
+            />
+          )}
+        </section>
+      </div>
     </main>
   );
-}
-
-/* ========================================================================== */
-/* SETTINGS                                                                   */
-/* ========================================================================== */
-
-async function fetchSettings() {
-  /*
-   * ONLINE
-   */
-
-  if (typeof navigator === "undefined" || navigator.onLine) {
-    const response = await api.get("/settings");
-
-    if (!response.data?.success || !response.data?.data) {
-      throw new Error("Business settings are unavailable.");
-    }
-
-    const settings = response.data.data;
-
-    /*
-     * Keep the latest settings
-     * available for offline printing.
-     */
-
-    try {
-      await saveOfflineSettings(settings);
-    } catch (error) {
-      console.warn("Unable to cache settings offline:", error);
-    }
-
-    return settings;
-  }
-
-  /*
-   * OFFLINE
-   */
-
-  const settings = await getOfflineSettings();
-
-  if (!settings) {
-    throw new Error("Business settings are not available offline.");
-  }
-
-  return settings;
 }

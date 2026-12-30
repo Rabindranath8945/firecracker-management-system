@@ -8,6 +8,12 @@ class ImportExportService {
   /* ------------------------------------------------------------------------ */
 
   async importFile(entity: ImportEntity, file: File, businessId?: string) {
+    if (entity === "SALE" || entity === "PURCHASE")
+      throw new Error(
+        "Financial spreadsheet imports are disabled by the backend.",
+      );
+    if (!file.name.toLowerCase().endsWith(".xlsx"))
+      throw new Error("Only XLSX files are supported.");
     const formData = new FormData();
 
     formData.append("file", file);

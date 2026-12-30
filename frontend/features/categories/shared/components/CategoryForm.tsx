@@ -1,4 +1,5 @@
 "use client";
+import { taxonomyOfflineMode } from "@/libs/offline/v2/taxonomy-client";
 
 import { useForm } from "react-hook-form";
 import { useRouter } from "next/navigation";
@@ -108,6 +109,7 @@ export default function CategoryForm({
       <CategoryBasicInfo
         form={form}
         showParentCategory={config.showParentCategory}
+        lockParent={mode === "edit" && taxonomyOfflineMode()}
       />
 
       {/* ---------------------------------------------------------------- */}
@@ -122,17 +124,19 @@ export default function CategoryForm({
 
       <CategoryStickyBar
         saveLabel={
-          loading
-            ? mode === "edit"
-              ? "Updating..."
-              : "Saving..."
-            : mode === "edit"
-              ? config.showParentCategory
-                ? "Update Sub Category"
-                : "Update Category"
-              : config.submitLabel
+          taxonomyOfflineMode()
+            ? "Save Draft"
+            : loading
+              ? mode === "edit"
+                ? "Updating..."
+                : "Saving..."
+              : mode === "edit"
+                ? config.showParentCategory
+                  ? "Update Sub Category"
+                  : "Update Category"
+                : config.submitLabel
         }
-        loading={loading}
+        loading={loading || form.formState.isSubmitting}
         onSave={submit}
         onCancel={() => router.back()}
       />

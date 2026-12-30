@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  taxonomyOfflineMode,
+  saveTaxonomyDraft,
+} from "@/libs/offline/v2/taxonomy-client";
+import { toast } from "sonner";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, FolderTree, Save, Tag } from "lucide-react";
@@ -11,6 +17,7 @@ import CategoryService from "../services/category.service";
 
 interface EditCategoryPageProps {
   categoryId: string;
+  snapshotRevision?: string;
 
   defaultValues: {
     name: string;
@@ -21,6 +28,7 @@ interface EditCategoryPageProps {
 
 export default function EditCategoryPage({
   categoryId,
+  snapshotRevision,
   defaultValues,
 }: EditCategoryPageProps) {
   const router = useRouter();
@@ -46,13 +54,29 @@ export default function EditCategoryPage({
   async function handleSubmit() {
     const trimmedName = name.trim();
 
-    if (!trimmedName) {
+    if (loading || !trimmedName) {
       return;
     }
 
     try {
       setLoading(true);
 
+      if (taxonomyOfflineMode()) {
+        await saveTaxonomyDraft(
+          "CATEGORY",
+          "UPDATE",
+          { name: trimmedName, description: description.trim(), isActive },
+          categoryId,
+          snapshotRevision,
+        );
+        toast.success(
+          "Draft saved locally. Review and synchronize after reconnecting.",
+        );
+        router.push("/categories");
+        return;
+      }
+      if (snapshotRevision)
+        throw new Error("Reconnect and reopen the category from the server.");
       const category = await CategoryService.update(categoryId, {
         name: trimmedName,
         description: description.trim(),
@@ -65,6 +89,7 @@ export default function EditCategoryPage({
 
       setSuccessOpen(true);
     } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Operation failed.");
       console.error("Failed to update category:", error);
     } finally {
       setLoading(false);
@@ -399,7 +424,11 @@ export default function EditCategoryPage({
                   "
                 >
                   <Save className="h-4 w-4" />
-                  {loading ? "Updating..." : "Update Category"}
+                  {loading
+                    ? "Updating..."
+                    : taxonomyOfflineMode()
+                      ? "Save Draft"
+                      : "Update Category"}
                 </button>
               </div>
             </div>

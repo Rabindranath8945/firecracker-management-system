@@ -18,7 +18,7 @@ import type {
   ExpenseStatus,
 } from "../types/expense";
 
-import { expenses } from "../services/expense.service";
+import { expenseCategories, localDate } from "../services/expense.service";
 
 import PageContainer from "@/features/shared/ui/layout/PageContainer";
 import PageHeader from "@/features/shared/ui/layout/PageHeader";
@@ -51,6 +51,7 @@ export interface ExpenseFormValues {
   paymentMethod: ExpensePaymentMethod;
 
   status: ExpenseStatus;
+  category: string;
 }
 
 interface ExpenseFormProps {
@@ -59,22 +60,30 @@ interface ExpenseFormProps {
   defaultValues?: Partial<ExpenseFormValues>;
 
   onSubmit: (values: ExpenseFormValues) => void | Promise<void>;
+  offlineDraft?: boolean;
+  busy?: boolean;
+  onCancel?: () => void;
 }
 
 export default function ExpenseForm({
   mode = "create",
   defaultValues,
   onSubmit,
+  offlineDraft = false,
+  busy = false,
+  onCancel,
 }: ExpenseFormProps) {
   const router = useRouter();
 
-  const nextExpenseNo = `EXP-${String(expenses.length + 1).padStart(4, "0")}`;
+  const nextExpenseNo = offlineDraft
+    ? "Server assigns after sync"
+    : "Assigned on save";
 
   const form = useForm<ExpenseFormValues>({
     defaultValues: {
       expenseNo: defaultValues?.expenseNo ?? nextExpenseNo,
 
-      date: defaultValues?.date ?? new Date().toISOString().slice(0, 10),
+      date: defaultValues?.date ?? localDate(),
 
       title: defaultValues?.title ?? "",
 
@@ -85,11 +94,12 @@ export default function ExpenseForm({
       paymentMethod: defaultValues?.paymentMethod ?? "CASH",
 
       status: defaultValues?.status ?? "PAID",
+      category: defaultValues?.category ?? "Miscellaneous",
     },
   });
 
   const handleFormSubmit: SubmitHandler<ExpenseFormValues> = async (values) => {
-    await onSubmit(values);
+    if (!busy) await onSubmit(values);
   };
 
   const submit = form.handleSubmit(handleFormSubmit);
@@ -112,7 +122,7 @@ export default function ExpenseForm({
           type="button"
           variant="outline"
           className="rounded-xl"
-          onClick={() => router.back()}
+          onClick={onCancel ?? (() => router.back())}
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           Back
@@ -285,54 +295,16 @@ export default function ExpenseForm({
               </div>
             </div>
 
-            {/* Status */}
-
-            {/* Status */}
-
-            <div className="space-y-3 md:col-span-2">
-              <Label>Status</Label>
-
-              <div className="grid grid-cols-3 gap-3">
-                {[
-                  {
-                    label: "Paid",
-                    value: "PAID",
-                    active:
-                      "border-green-500 bg-green-50 text-green-700 shadow-sm",
-                  },
-                  {
-                    label: "Pending",
-                    value: "PENDING",
-                    active:
-                      "border-yellow-500 bg-yellow-50 text-yellow-700 shadow-sm",
-                  },
-                  {
-                    label: "Cancelled",
-                    value: "CANCELLED",
-                    active: "border-red-500 bg-red-50 text-red-700 shadow-sm",
-                  },
-                ].map((item) => {
-                  const selected = form.watch("status") === item.value;
-
-                  return (
-                    <Button
-                      key={item.value}
-                      type="button"
-                      variant="outline"
-                      onClick={() =>
-                        form.setValue("status", item.value as ExpenseStatus)
-                      }
-                      className={`h-14 rounded-2xl border-2 font-semibold transition-all duration-200 ${
-                        selected
-                          ? item.active
-                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
-                      }`}
-                    >
-                      {item.label}
-                    </Button>
-                  );
-                })}
-              </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Category</Label>
+              <select
+                className="h-12 w-full rounded-xl border bg-background px-3"
+                {...form.register("category")}
+              >
+                {expenseCategories.map((category) => (
+                  <option key={category}>{category}</option>
+                ))}
+              </select>
             </div>
           </div>
         </CardContent>
@@ -346,7 +318,7 @@ export default function ExpenseForm({
             type="button"
             variant="outline"
             className="h-12 rounded-xl"
-            onClick={() => router.back()}
+            onClick={onCancel ?? (() => router.back())}
           >
             Cancel
           </Button>
@@ -354,11 +326,16 @@ export default function ExpenseForm({
           <Button
             type="button"
             onClick={submit}
+            disabled={busy || form.formState.isSubmitting}
             className="h-12 rounded-xl bg-gradient-to-r from-slate-900 to-slate-700 px-6 shadow-lg transition-all hover:scale-[1.02]"
           >
             <Save className="mr-2 h-4 w-4" />
 
-            {mode === "edit" ? "Update Expense" : "Save Expense"}
+            {offlineDraft
+              ? "Save local draft"
+              : mode === "edit"
+                ? "Update Expense"
+                : "Save Expense"}
           </Button>
         </div>
       </div>

@@ -1,3 +1,5 @@
+import { requireOnlineForm } from "@/libs/offline/v2/online-form-guard";
+import { cacheOnline } from "@/lib/phase18-cache";
 import api from "@/lib/api";
 
 import {
@@ -6,8 +8,6 @@ import {
   saveCustomers,
   deleteCustomer as deleteOfflineCustomer,
 } from "@/libs/offline/store/offline.storage";
-
-import { addToSyncQueue } from "@/libs/offline/sync/sync.queue";
 
 import type {
   Customer,
@@ -212,7 +212,13 @@ class CustomerService {
             : params.status === "ACTIVE",
 
         sort:
-          params.sort && params.sort !== "NAME_ASC" ? params.sort : undefined,
+          params.sort === "NEWEST" || params.sort === "OLDEST"
+            ? "createdAt"
+            : "name",
+        order:
+          params.sort === "NAME_DESC" || params.sort === "NEWEST"
+            ? "desc"
+            : "asc",
       },
     });
 
@@ -222,7 +228,7 @@ class CustomerService {
      * Keep SQLite updated whenever
      * fresh server data arrives.
      */
-    await saveCustomers(data.items);
+    await cacheOnline(() => saveCustomers(data.items));
 
     return data;
   }
@@ -246,7 +252,7 @@ class CustomerService {
 
     const customer = response.data.data as Customer;
 
-    await saveCustomers([customer]);
+    await cacheOnline(() => saveCustomers([customer]));
 
     return customer;
   }
@@ -256,19 +262,12 @@ class CustomerService {
   /* ---------------------------------------------------------------------- */
 
   async createCustomer(payload: CustomerFormData): Promise<Customer> {
+    requireOnlineForm();
     /* -------------------------------------------------------------------- */
     /* OFFLINE                                                               */
     /* -------------------------------------------------------------------- */
 
-    if (isOffline()) {
-      const customer = createOfflineCustomer(payload);
-
-      await saveCustomers([customer]);
-
-      await addToSyncQueue("CUSTOMER", "CREATE", payload, customer._id);
-
-      return customer;
-    }
+    requireOnlineForm();
 
     /* -------------------------------------------------------------------- */
     /* ONLINE                                                                */
@@ -279,26 +278,11 @@ class CustomerService {
 
       const customer = response.data.data as Customer;
 
-      await saveCustomers([customer]);
+      await cacheOnline(() => saveCustomers([customer]));
 
       return customer;
     } catch (error) {
-      /*
-       * If the network disappears between
-       * navigator.onLine and the request,
-       * save the customer locally instead.
-       */
-
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        const customer = createOfflineCustomer(payload);
-
-        await saveCustomers([customer]);
-
-        await addToSyncQueue("CUSTOMER", "CREATE", payload, customer._id);
-
-        return customer;
-      }
-
+      // A timed-out write may already have committed. Never replay it as a new offline operation.
       throw error;
     }
   }
@@ -311,57 +295,12 @@ class CustomerService {
     id: string,
     payload: CustomerFormData,
   ): Promise<Customer> {
+    requireOnlineForm();
     /* -------------------------------------------------------------------- */
     /* OFFLINE                                                               */
     /* -------------------------------------------------------------------- */
 
-    if (isOffline()) {
-      const existing = await getOfflineCustomerById(id);
-
-      if (!existing) {
-        throw new Error("Customer not found offline.");
-      }
-
-      const updated: Customer = {
-        ...existing,
-
-        name: payload.name ?? existing.name,
-
-        mobile: payload.mobile ?? existing.mobile,
-
-        type: payload.type ?? existing.type,
-
-        openingBalance: payload.openingBalance ?? existing.openingBalance,
-
-        isActive: payload.isActive ?? existing.isActive,
-
-        updatedAt: new Date().toISOString(),
-
-        ...(payload.email !== undefined
-          ? {
-              email: payload.email,
-            }
-          : {}),
-
-        ...(payload.address !== undefined
-          ? {
-              address: payload.address,
-            }
-          : {}),
-
-        ...(payload.gstNo !== undefined
-          ? {
-              gstNo: payload.gstNo,
-            }
-          : {}),
-      };
-
-      await saveCustomers([updated]);
-
-      await addToSyncQueue("CUSTOMER", "UPDATE", payload, id);
-
-      return updated;
-    }
+    requireOnlineForm();
 
     /* -------------------------------------------------------------------- */
     /* ONLINE                                                                */
@@ -372,32 +311,11 @@ class CustomerService {
 
       const customer = response.data.data as Customer;
 
-      await saveCustomers([customer]);
+      await cacheOnline(() => saveCustomers([customer]));
 
       return customer;
     } catch (error) {
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        const existing = await getOfflineCustomerById(id);
-
-        if (!existing) {
-          throw new Error("Customer not found offline.");
-        }
-
-        const updated: Customer = {
-          ...existing,
-          ...payload,
-          _id: existing._id,
-          customerCode: existing.customerCode,
-          updatedAt: new Date().toISOString(),
-        };
-
-        await saveCustomers([updated]);
-
-        await addToSyncQueue("CUSTOMER", "UPDATE", payload, id);
-
-        return updated;
-      }
-
+      // A timed-out write may already have committed. Never replay it as a new offline operation.
       throw error;
     }
   }
@@ -407,17 +325,12 @@ class CustomerService {
   /* ---------------------------------------------------------------------- */
 
   async deleteCustomer(id: string): Promise<void> {
+    requireOnlineForm();
     /* -------------------------------------------------------------------- */
     /* OFFLINE                                                               */
     /* -------------------------------------------------------------------- */
 
-    if (isOffline()) {
-      await deleteOfflineCustomer(id);
-
-      await addToSyncQueue("CUSTOMER", "DELETE", {}, id);
-
-      return;
-    }
+    requireOnlineForm();
 
     /* -------------------------------------------------------------------- */
     /* ONLINE                                                                */
@@ -426,16 +339,9 @@ class CustomerService {
     try {
       await api.delete(`/customers/${id}`);
 
-      await deleteOfflineCustomer(id);
+      await cacheOnline(() => deleteOfflineCustomer(id));
     } catch (error) {
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        await deleteOfflineCustomer(id);
-
-        await addToSyncQueue("CUSTOMER", "DELETE", {}, id);
-
-        return;
-      }
-
+      // A timed-out write may already have committed. Never replay it as a new offline operation.
       throw error;
     }
   }

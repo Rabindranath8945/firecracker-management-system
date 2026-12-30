@@ -1,4 +1,8 @@
 import { Types, type ClientSession } from "mongoose";
+import {
+  dashboardPeriod,
+  dashboardMoney,
+} from "../../dashboard/helpers/dashboard-period.js";
 import Sale from "../models/sales.model.js";
 import type { ISale } from "../interfaces/sales.interface.js";
 import type { ISaleInvoice } from "../interfaces/sale-invoice.interface.js";
@@ -171,17 +175,7 @@ class SalesRepository {
     };
   }
   async getTodaySummary(businessId?: string) {
-    // Indian business date, independent of the server's local timezone.
-    const offset = 330 * 60 * 1000,
-      shifted = new Date(Date.now() + offset);
-    const start = new Date(
-      Date.UTC(
-        shifted.getUTCFullYear(),
-        shifted.getUTCMonth(),
-        shifted.getUTCDate(),
-      ) - offset,
-    );
-    const end = new Date(start.getTime() + 86400000);
+    const { today: start, tomorrow: end } = dashboardPeriod();
     const rows = await Sale.aggregate([
       {
         $match: {
@@ -199,8 +193,29 @@ class SalesRepository {
           todayProfit: {
             $sum: {
               $subtract: [
-                { $sum: "$items.profit" },
-                { $ifNull: ["$discount", 0] },
+                { $subtract: ["$grandTotal", "$taxAmount"] },
+                {
+                  $reduce: {
+                    input: "$items",
+                    initialValue: 0,
+                    in: {
+                      $add: [
+                        "$$value",
+                        {
+                          $round: [
+                            {
+                              $multiply: [
+                                "$$this.quantity",
+                                "$$this.purchasePrice",
+                              ],
+                            },
+                            2,
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                },
               ],
             },
           },
@@ -216,9 +231,18 @@ class SalesRepository {
         },
       },
     ]);
-    return (
-      rows[0] ?? { todaySales: 0, todayOrders: 0, itemsSold: 0, todayProfit: 0 }
-    );
+    const row = rows[0] ?? {
+      todaySales: 0,
+      todayOrders: 0,
+      itemsSold: 0,
+      todayProfit: 0,
+    };
+    return {
+      todaySales: dashboardMoney(row.todaySales),
+      todayOrders: row.todayOrders,
+      itemsSold: row.itemsSold,
+      todayProfit: dashboardMoney(row.todayProfit),
+    };
   }
   async getSaleCodes(session?: ClientSession, businessId?: string) {
     const query = Sale.find(this.scope(businessId))

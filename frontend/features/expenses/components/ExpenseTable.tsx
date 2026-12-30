@@ -137,7 +137,7 @@ export default function ExpenseTable({
                     </Badge>
 
                     <Badge className={getStatusClass(expense.status)}>
-                      {expense.status}
+                      {expense.isActive ? "Recorded" : "Inactive"}
                     </Badge>
                   </div>
                 </div>
@@ -163,7 +163,11 @@ export default function ExpenseTable({
 
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem
-                    onClick={() => router.push(`/expenses/${expense.id}/edit`)}
+                    onClick={() =>
+                      router.push(
+                        `/expenses/edit?id=${encodeURIComponent(expense.id)}`,
+                      )
+                    }
                   >
                     <Pencil className="mr-2 h-4 w-4" />
                     Edit

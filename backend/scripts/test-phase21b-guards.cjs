@@ -1,0 +1,15 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {verifiedRoles,permitted,ENTITIES}=require("./check-phase21b-live-api.cjs");
+const status={authInfo:{authenticatedUsers:[{user:"onehub_phase21_read",db:"admin"}],authenticatedUserRoles:[{role:"read",db:"firecracker_management"}]}};
+assert.equal(verifiedRoles(status),true);
+assert.equal(verifiedRoles({}),false);
+assert.equal(verifiedRoles({...status,authInfo:{...status.authInfo,authenticatedUserRoles:[...status.authInfo.authenticatedUserRoles,{role:"readWrite",db:"firecracker_management"}]}}),false);
+assert.equal(verifiedRoles({...status,authInfo:{...status.authInfo,authenticatedUserRoles:[{role:"read",db:"other"}]}}),false);
+assert.equal(permitted({method:"GET",url:"/api/v1/sync/pull?entity=PRODUCT"}),true);
+assert.equal(permitted({method:"POST",url:"/api/v1/sync"}),false);
+assert.equal(permitted({method:"GET",url:"/api/v1/products/next-code"}),false);
+assert.equal(permitted({method:"GET",url:"/api/v1/backup"}),false);
+assert.equal(permitted({method:"GET",url:"/health"}),false);
+assert.equal(Object.keys(ENTITIES).length,12);
+console.log("PHASE 21B READ-ONLY GUARD CONTRACT TESTS PASSED — NO DATABASE CONNECTION");

@@ -45,6 +45,8 @@ export default function PaymentSuccessSheet({
   onPrint,
   onShare,
 }: PaymentSuccessSheetProps) {
+  const router = useRouter();
+  const clearCart = useSaleStore((state) => state.clearCart);
   if (!sale) {
     return null;
   }
@@ -52,8 +54,6 @@ export default function PaymentSuccessSheet({
   /* ---------------------------------------------------------------------- */
   /* Sale information                                                       */
   /* ---------------------------------------------------------------------- */
-
-  const router = useRouter();
 
   const customerName = sale.customer?.name ?? "Walk-in Customer";
 
@@ -74,8 +74,6 @@ export default function PaymentSuccessSheet({
   const displayAmount = isCredit ? sale.dueAmount : totalCollected;
 
   const displayAmountLabel = isCredit ? "Amount Due" : "Amount Collected";
-
-  const clearCart = useSaleStore((state) => state.clearCart);
 
   /* ---------------------------------------------------------------------- */
 

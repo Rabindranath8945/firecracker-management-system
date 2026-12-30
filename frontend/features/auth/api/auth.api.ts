@@ -11,9 +11,12 @@ export const authApi = {
   refresh() {
     const refreshToken = localStorage.getItem("refreshToken") ?? "";
 
-    return api.post<ApiResponse<{ accessToken: string }>>("/auth/refresh", {
-      refreshToken,
-    });
+    return api.post<ApiResponse<{ accessToken: string; refreshToken: string }>>(
+      "/auth/refresh",
+      {
+        refreshToken,
+      },
+    );
   },
 
   logout() {

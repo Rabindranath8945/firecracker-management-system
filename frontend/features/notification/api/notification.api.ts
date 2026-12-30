@@ -43,6 +43,6 @@ export const notificationApi = {
   },
 
   clear() {
-    return api.delete<ApiResponse<null>>("/notifications");
+    return api.delete<ApiResponse<null>>("/notifications/clear/all");
   },
 };

@@ -26,11 +26,13 @@ import type { CategoryFormValues } from "./CategoryForm";
 interface CategoryBasicInfoProps {
   form: UseFormReturn<CategoryFormValues>;
   showParentCategory: boolean;
+  lockParent?: boolean;
 }
 
 export default function CategoryBasicInfo({
   form,
   showParentCategory,
+  lockParent = false,
 }: CategoryBasicInfoProps) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loadingCategories, setLoadingCategories] = useState(false);
@@ -113,7 +115,7 @@ export default function CategoryBasicInfo({
                   shouldValidate: true,
                 });
               }}
-              disabled={loadingCategories}
+              disabled={loadingCategories || lockParent}
             >
               <SelectTrigger className="h-12 rounded-xl">
                 {loadingCategories ? (
@@ -134,11 +136,13 @@ export default function CategoryBasicInfo({
                     {categoryError ?? "No categories found."}
                   </div>
                 ) : (
-                  categories.map((category) => (
-                    <SelectItem key={category.id} value={category.id}>
-                      {category.name}
-                    </SelectItem>
-                  ))
+                  categories
+                    .filter((c) => c.isActive || c.id === selectedCategoryId)
+                    .map((category) => (
+                      <SelectItem key={category.id} value={category.id}>
+                        {category.name}
+                      </SelectItem>
+                    ))
                 )}
               </SelectContent>
             </Select>
@@ -147,7 +151,7 @@ export default function CategoryBasicInfo({
 
             {selectedCategoryId && (
               <p className="text-xs text-emerald-600">
-                Selected category ID: {selectedCategoryId}
+                {lockParent ? "Parent changes require an online edit." : ""}
               </p>
             )}
 
