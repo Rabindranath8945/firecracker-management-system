@@ -60,16 +60,8 @@ export default function ExpenseTableFilter({
               value: "ALL",
             },
             {
-              label: "Paid",
+              label: "Recorded",
               value: "PAID",
-            },
-            {
-              label: "Pending",
-              value: "PENDING",
-            },
-            {
-              label: "Cancelled",
-              value: "CANCELLED",
             },
           ].map((item) => (
             <Button

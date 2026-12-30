@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  taxonomyOfflineMode,
+  saveTaxonomyDraft,
+} from "@/libs/offline/v2/taxonomy-client";
+import { toast } from "sonner";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -23,6 +29,20 @@ export default function AddCategoryPage() {
 
   async function handleSubmit(values: CreateCategoryDto) {
     try {
+      if (taxonomyOfflineMode()) {
+        await saveTaxonomyDraft("CATEGORY", "CREATE", {
+          name: values.name,
+          ...(values.description !== undefined
+            ? { description: values.description }
+            : {}),
+          isActive: values.isActive ?? true,
+        });
+        toast.success(
+          "Draft saved locally. Review and synchronize after reconnecting.",
+        );
+        router.push("/categories");
+        return;
+      }
       const category = await CategoryService.create(values);
 
       setCreatedCategory({
@@ -31,6 +51,7 @@ export default function AddCategoryPage() {
 
       setSuccessOpen(true);
     } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Operation failed.");
       console.error("Failed to create category:", error);
     }
   }

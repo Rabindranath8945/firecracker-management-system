@@ -1,4 +1,6 @@
 export interface SubCategory {
+  snapshotRevision?: string;
+  snapshotAt?: string;
   _id: string;
 
   subCategoryCode: string;

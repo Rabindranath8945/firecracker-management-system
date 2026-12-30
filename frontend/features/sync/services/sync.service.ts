@@ -1,16 +1,9 @@
-import api from "@/lib/api";
-
 import type { SyncResult } from "../types/sync.types";
-
 class SyncService {
   async sync(): Promise<SyncResult> {
-    const response = await api.post<{
-      success: boolean;
-      data: SyncResult;
-    }>("/sync");
-
-    return response.data.data;
+    throw new Error(
+      "Offline synchronization is paused pending Phase 19 migration. Queued records are preserved.",
+    );
   }
 }
-
 export default new SyncService();

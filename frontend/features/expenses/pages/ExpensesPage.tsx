@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import type { Expense } from "../types/expense";
-import { expenses } from "../services/expense.service";
+import { expenseService, localDate } from "../services/expense.service";
 
 import ExpenseStats from "../components/ExpenseStats";
 import ExpenseTable from "../components/ExpenseTable";
@@ -31,8 +32,26 @@ export default function ExpensesPage() {
 
   const [status, setStatus] = useState("ALL");
 
-  const [sort, setSort] = useState("DATE_DESC");
+  const [sort, setSort] = useState("NEWEST");
 
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [fetching, setFetching] = useState(true);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    setFetching(true);
+    setError("");
+    try {
+      setExpenses(await expenseService.list());
+    } catch {
+      setExpenses([]);
+      setError("Unable to load business expenses.");
+    } finally {
+      setFetching(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
   const [loading, setLoading] = useState(false);
 
   const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
@@ -53,7 +72,9 @@ export default function ExpensesPage() {
     });
 
     data = [...data].sort((a, b) => {
-      if (sort === "DATE_ASC") {
+      if (sort === "AMOUNT_ASC") return a.amount - b.amount;
+      if (sort === "AMOUNT_DESC") return b.amount - a.amount;
+      if (sort === "OLDEST") {
         return a.date.localeCompare(b.date);
       }
 
@@ -61,22 +82,23 @@ export default function ExpensesPage() {
     });
 
     return data;
-  }, [search, status, sort]);
+  }, [search, status, sort, expenses]);
 
   async function handleDelete() {
     if (!selectedExpense) return;
 
     setLoading(true);
 
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-
-    console.log("Delete Expense", selectedExpense);
-
-    setLoading(false);
-
-    setDeleteOpen(false);
-
-    setSelectedExpense(null);
+    try {
+      await expenseService.remove(selectedExpense.id);
+      setDeleteOpen(false);
+      setSelectedExpense(null);
+      await load();
+    } catch {
+      toast.error("Expense deletion failed.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -92,18 +114,36 @@ export default function ExpensesPage() {
         }
       />
 
-      <ExpenseStats
-        todayExpense={2500}
-        monthExpense={20569}
-        yearExpense={180450}
-        pendingExpense={420}
-        todayCount={3}
-        monthCount={18}
-        yearCount={146}
-        pendingCount={2}
-      />
-
-      {filteredExpenses.length === 0 ? (
+      {fetching ? (
+        <p>Loading expenses...</p>
+      ) : error ? (
+        <p role="alert">
+          {error} <Button onClick={() => void load()}>Retry</Button>
+        </p>
+      ) : (
+        <ExpenseStats
+          todayExpense={expenses
+            .filter((e) => e.date === localDate())
+            .reduce((a, e) => a + e.amount, 0)}
+          monthExpense={expenses
+            .filter((e) => e.date.startsWith(localDate().slice(0, 7)))
+            .reduce((a, e) => a + e.amount, 0)}
+          yearExpense={expenses
+            .filter((e) => e.date.startsWith(localDate().slice(0, 4)))
+            .reduce((a, e) => a + e.amount, 0)}
+          pendingExpense={0}
+          todayCount={expenses.filter((e) => e.date === localDate()).length}
+          monthCount={
+            expenses.filter((e) => e.date.startsWith(localDate().slice(0, 7)))
+              .length
+          }
+          yearCount={
+            expenses.filter((e) => e.date.startsWith(localDate().slice(0, 4)))
+              .length
+          }
+        />
+      )}
+      {fetching || error ? null : filteredExpenses.length === 0 ? (
         <EmptyState
           title="No Expenses Found"
           description="Create your first expense to start tracking business expenses."

@@ -1,4 +1,9 @@
 import { create } from "zustand";
+import {
+  sameVerifiedIdentity,
+  validCachedDashboard,
+  validOfflineMetadata,
+} from "@/libs/offline/v2/screen-contract";
 
 import type { User } from "../types/auth.types";
 
@@ -8,7 +13,13 @@ const STORAGE_KEY = "onehub_offline_session_v1";
 
 /* Require periodic online verification */
 
-const MAX_OFFLINE_AGE = 7 * 24 * 60 * 60 * 1000;
+function storedIdentity(): unknown {
+  try {
+    return JSON.parse(localStorage.getItem("onehub-user") ?? "null");
+  } catch {
+    return null;
+  }
+}
 
 interface OfflineSession {
   user: User;
@@ -89,6 +100,9 @@ export async function saveOfflineSession(
 
   if (
     !refreshToken ||
+    useOfflineSessionStore.getState().mode !== "online" ||
+    !sameVerifiedIdentity(user, storedIdentity(), verifiedBusinessId) ||
+    !validCachedDashboard(dashboard) ||
     !user.isActive ||
     !user.currentBusiness ||
     user.currentBusiness !== verifiedBusinessId
@@ -98,7 +112,11 @@ export async function saveOfflineSession(
 
   const sessionFingerprint = await fingerprint(refreshToken);
 
-  if (localStorage.getItem("refreshToken") !== refreshToken) {
+  if (
+    localStorage.getItem("refreshToken") !== refreshToken ||
+    useOfflineSessionStore.getState().mode !== "online" ||
+    !sameVerifiedIdentity(user, storedIdentity(), verifiedBusinessId)
+  ) {
     return;
   }
 
@@ -133,35 +151,16 @@ export async function getOfflineSession(): Promise<OfflineSession | null> {
 
     const session = JSON.parse(value) as OfflineSession;
 
-    if (
-      !session.user?.id ||
-      !session.user.isActive ||
-      !session.businessId ||
-      !session.dashboard ||
-      session.user.currentBusiness !== session.businessId
-    ) {
+    if (!validOfflineMetadata(session, storedIdentity(), Date.now()))
       return null;
-    }
-
-    /* Require reconnection periodically */
-
-    const age = Date.now() - session.verifiedAt;
-
-    if (!Number.isFinite(age) || age < 0 || age > MAX_OFFLINE_AGE) {
-      return null;
-    }
-
-    /* Do not bypass application locking */
-
-    if (session.user.appLockEnabled) {
-      return null;
-    }
 
     const currentFingerprint = await fingerprint(refreshToken);
 
     if (
       currentFingerprint !== session.sessionFingerprint ||
-      localStorage.getItem("refreshToken") !== refreshToken
+      localStorage.getItem("refreshToken") !== refreshToken ||
+      localStorage.getItem(STORAGE_KEY) !== value ||
+      !validOfflineMetadata(session, storedIdentity(), Date.now())
     ) {
       return null;
     }

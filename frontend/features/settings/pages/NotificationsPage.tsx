@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Bell,
   BellRing,
@@ -11,6 +11,11 @@ import {
   Volume2,
 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import {
+  getSection,
+  updateSection,
+} from "../services/phase18-settings.service";
 import SettingsFormLayout from "../components/SettingsFormLayout";
 import SettingsSection from "../components/SettingsSection";
 import SettingSwitch from "../components/SettingSwitch";
@@ -55,6 +60,25 @@ export default function NotificationsPage() {
   );
 
   const [saved, setSaved] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    void getSection<NotificationSettings>("notification")
+      .then((v) => {
+        if (live) {
+          setNotifications(v);
+          setReady(true);
+        }
+      })
+      .catch(() => {
+        if (live) setError("Unable to load settings.");
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   /* ---------------------------------------------------------------------- */
   /* Update Setting                                                         */
@@ -76,19 +100,31 @@ export default function NotificationsPage() {
   /* Save                                                                    */
   /* ---------------------------------------------------------------------- */
 
-  const handleSave = () => {
-    /*
-     * Connect this to your existing Settings notification API.
-     *
-     * Expected payload:
-     *
-     * notifications
-     */
-
-    console.log("Notification settings:", notifications);
-
-    setSaved(true);
+  const handleSave = async () => {
+    if (!ready || saving) return;
+    setSaving(true);
+    setError("");
+    setSaved(false);
+    try {
+      setNotifications(
+        await updateSection("notification", "notification", notifications),
+      );
+      setSaved(true);
+    } catch {
+      setError("Unable to save notification preferences.");
+    } finally {
+      setSaving(false);
+    }
   };
+  if (!ready)
+    return (
+      <SettingsFormLayout
+        title="Notifications"
+        description="Notification preferences"
+      >
+        <p role="status">{error || "Loading settings..."}</p>
+      </SettingsFormLayout>
+    );
 
   /* ---------------------------------------------------------------------- */
   /* Counts                                                                  */
@@ -120,6 +156,14 @@ export default function NotificationsPage() {
       onSave={handleSave}
     >
       <div className="space-y-6">
+        {error && <p role="alert">{error}</p>}
+        <Button disabled={saving} onClick={() => void handleSave()}>
+          {saving ? "Saving..." : "Save Changes"}
+        </Button>
+        <p className="text-sm text-muted-foreground">
+          These are saved preferences; event delivery depends on backend
+          support.
+        </p>
         {/* ---------------------------------------------------------------- */}
         {/* Header                                                            */}
         {/* ---------------------------------------------------------------- */}

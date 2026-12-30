@@ -33,7 +33,7 @@ interface UseInvitationsReturn {
     input: ScanInvitationInput,
   ) => Promise<ScanInvitationResponse>;
 
-  requestJoin: (invitationId: string) => Promise<Invitation>;
+  requestJoin: (invitationId: string, token: string) => Promise<Invitation>;
 
   approveInvitation: (invitationId: string) => Promise<void>;
 
@@ -113,8 +113,8 @@ export function useInvitations(): UseInvitationsReturn {
   }, []);
 
   const requestJoin = useCallback(
-    async (invitationId: string) => {
-      const result = await InvitationService.requestJoin(invitationId);
+    async (invitationId: string, token: string) => {
+      const result = await InvitationService.requestJoin(invitationId, token);
 
       await refresh();
 

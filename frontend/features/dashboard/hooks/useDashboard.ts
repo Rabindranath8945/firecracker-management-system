@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-
+import { usePathname } from "next/navigation";
 import axios from "axios";
 
 import dashboardService from "../services/dashboard.service";
@@ -14,231 +14,348 @@ import {
   clearOfflineSession,
 } from "@/features/auth/store/offline-session.store";
 
+import { DASHBOARD_DATA_CHANGED } from "../dashboard-refresh";
+
 import type { DashboardSummary } from "../types/dashboard.type";
 
 /* -------------------------------------------------------------------------- */
-/* Dashboard Hook                                                              */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
+type Snapshot = {
+  scope: string;
+  data: DashboardSummary;
+  updatedAt: number;
+};
+
+type Flight = {
+  scope: string;
+  again: boolean;
+  promise: Promise<void>;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Dashboard Hook                                                             */
 /* -------------------------------------------------------------------------- */
 
 export function useDashboard() {
+  const pathname = usePathname();
+
   const userId = useAuthStore((state) => state.user?.id);
 
   const businessId = useAuthStore((state) => state.user?.currentBusiness);
 
-  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const authorized = useAuthStore(
+    (state) => state.isAuthenticated && state.user?.isActive === true,
+  );
+
+  const scope = JSON.stringify([userId, businessId, authorized]);
+
+  /* ------------------------------------------------------------------------ */
+  /* State                                                                    */
+  /* ------------------------------------------------------------------------ */
+
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 
   const [loading, setLoading] = useState(true);
+
+  const [refreshing, setRefreshing] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
 
   const [isOffline, setIsOffline] = useState(false);
 
-  const requestIdRef = useRef(0);
+  const flight = useRef<Flight | null>(null);
+
+  const generation = useRef(0);
 
   /* ------------------------------------------------------------------------ */
-  /* Load Dashboard                                                           */
+  /* Refresh Dashboard                                                        */
   /* ------------------------------------------------------------------------ */
 
-  const loadDashboard = useCallback(
-    async (showLoading = true) => {
-      const requestId = ++requestIdRef.current;
+  const refresh = useCallback(
+    (again = false): Promise<void> => {
+      if (!authorized || !userId || !businessId) {
+        return Promise.resolve();
+      }
 
-      const isCurrentRequest = () => {
-        const currentUser = useAuthStore.getState().user;
+      /* Prevent concurrent duplicate requests */
+
+      if (flight.current?.scope === scope) {
+        if (again) {
+          flight.current.again = true;
+        }
+
+        return flight.current.promise;
+      }
+
+      const epoch = ++generation.current;
+
+      /* Verify request still belongs to current workspace */
+
+      const current = (): boolean => {
+        const auth = useAuthStore.getState();
 
         return (
-          requestIdRef.current === requestId &&
-          currentUser?.id === userId &&
-          currentUser?.currentBusiness === businessId
+          generation.current === epoch &&
+          auth.isAuthenticated &&
+          auth.user?.isActive === true &&
+          auth.user.id === userId &&
+          auth.user.currentBusiness === businessId
         );
       };
 
-      /* -------------------------------------------------------------------- */
-      /* Restore Verified Offline Dashboard                                  */
-      /* -------------------------------------------------------------------- */
-
-      const restoreOfflineDashboard = async () => {
-        const session = await getOfflineSession();
-
-        if (
-          !session ||
-          !isCurrentRequest() ||
-          session.user.id !== userId ||
-          session.businessId !== businessId
-        ) {
-          return false;
-        }
-
-        setDashboard(session.dashboard);
-
-        setIsOffline(true);
-
-        setError(null);
-
-        useOfflineSessionStore.getState().setOffline(session);
-
-        return true;
+      const task: Flight = {
+        scope,
+        again: false,
+        promise: Promise.resolve(),
       };
 
-      try {
-        if (showLoading) {
-          setLoading(true);
-        }
+      flight.current = task;
 
-        setError(null);
+      setRefreshing(true);
 
-        /* Verify workspace */
+      task.promise = (async () => {
+        do {
+          task.again = false;
 
-        if (!userId || !businessId) {
-          setDashboard(null);
-
-          setError("No authorized business selected.");
-
-          return;
-        }
-
-        /* Offline Mode */
-
-        if (!navigator.onLine) {
-          const restored = await restoreOfflineDashboard();
-
-          if (!isCurrentRequest()) return;
-
-          if (!restored) {
-            setDashboard(null);
-
-            setIsOffline(true);
-
-            setError("No verified offline dashboard is available.");
-
-            useOfflineSessionStore.getState().reset();
+          if (!current()) {
+            break;
           }
 
-          return;
+          setError(null);
+
+          try {
+            /* -------------------------------------------------------------- */
+            /* Online Dashboard                                               */
+            /* -------------------------------------------------------------- */
+
+            if (!navigator.onLine) {
+              throw new Error("Network unavailable.");
+            }
+
+            const data = await dashboardService.getDashboard(current);
+
+            if (!current()) {
+              break;
+            }
+
+            setSnapshot({
+              scope,
+              data,
+              updatedAt: Date.now(),
+            });
+
+            setIsOffline(false);
+          } catch (err) {
+            if (!current()) {
+              break;
+            }
+
+            const status = axios.isAxiosError(err)
+              ? err.response?.status
+              : undefined;
+
+            /* -------------------------------------------------------------- */
+            /* Authentication Failure                                         */
+            /* -------------------------------------------------------------- */
+
+            if (status === 401 || status === 403) {
+              setSnapshot(null);
+
+              clearOfflineSession();
+
+              setError("Your business access could not be verified.");
+
+              break;
+            }
+
+            /* -------------------------------------------------------------- */
+            /* Temporary Connection Failure                                   */
+            /* -------------------------------------------------------------- */
+
+            const temporary =
+              !navigator.onLine ||
+              (axios.isAxiosError(err) &&
+                (!err.response || err.response.status >= 500));
+
+            /* -------------------------------------------------------------- */
+            /* Restore Verified Offline Dashboard                             */
+            /* -------------------------------------------------------------- */
+
+            if (temporary) {
+              const session = await getOfflineSession();
+
+              if (!current()) {
+                break;
+              }
+
+              if (
+                session &&
+                session.user.id === userId &&
+                session.businessId === businessId
+              ) {
+                setSnapshot((previous) =>
+                  previous?.scope === scope &&
+                  previous.updatedAt > session.verifiedAt
+                    ? previous
+                    : {
+                        scope,
+                        data: session.dashboard,
+                        updatedAt: session.verifiedAt,
+                      },
+                );
+
+                setIsOffline(true);
+
+                if (!navigator.onLine) {
+                  useOfflineSessionStore.getState().setOffline(session);
+                }
+              }
+            }
+
+            setError(
+              "Refresh failed. Showing the last available verified data, if any.",
+            );
+          }
+        } while (task.again && current());
+      })().finally(() => {
+        /* Release current request */
+
+        if (flight.current === task) {
+          flight.current = null;
         }
 
-        /* Online Mode */
+        /* Prevent stale requests from changing loading state */
 
-        const data = await dashboardService.getDashboard();
-
-        if (!isCurrentRequest()) return;
-
-        setDashboard(data);
-
-        setIsOffline(false);
-
-        setError(null);
-      } catch (error) {
-        if (!isCurrentRequest()) return;
-
-        console.error("Dashboard request failed:", error);
-
-        const responseStatus = axios.isAxiosError(error)
-          ? error.response?.status
-          : undefined;
-
-        /* Authentication or authorization failure */
-
-        if (responseStatus === 401 || responseStatus === 403) {
-          setDashboard(null);
-
-          clearOfflineSession();
-
-          setError("Your business access could not be verified.");
-
-          return;
-        }
-
-        /* Temporary network or server failure */
-
-        const isTemporaryFailure =
-          !navigator.onLine ||
-          (axios.isAxiosError(error) &&
-            (!error.response || error.response.status >= 500));
-
-        if (isTemporaryFailure) {
-          const restored = await restoreOfflineDashboard();
-
-          if (restored) return;
-        }
-
-        if (!isCurrentRequest()) return;
-
-        setDashboard(null);
-
-        setIsOffline(isTemporaryFailure);
-
-        setError("Dashboard is currently unavailable.");
-      } finally {
-        if (isCurrentRequest()) {
+        if (generation.current === epoch) {
           setLoading(false);
+          setRefreshing(false);
         }
-      }
+      });
+
+      return task.promise;
     },
-    [userId, businessId],
+    [scope, userId, businessId, authorized],
   );
 
   /* ------------------------------------------------------------------------ */
-  /* Initial Load                                                             */
+  /* Reset Dashboard When Workspace Changes                                   */
   /* ------------------------------------------------------------------------ */
 
   useEffect(() => {
-    setDashboard(null);
+    generation.current += 1;
 
-    const timer = window.setTimeout(() => {
-      void loadDashboard(true);
-    }, 0);
+    flight.current = null;
+
+    setSnapshot(null);
+    setLoading(true);
+    setRefreshing(false);
+    setError(null);
+    setIsOffline(false);
 
     return () => {
-      window.clearTimeout(timer);
+      generation.current += 1;
 
-      requestIdRef.current += 1;
+      flight.current = null;
     };
-  }, [loadDashboard]);
+  }, [scope]);
 
   /* ------------------------------------------------------------------------ */
-  /* Network Events                                                           */
+  /* Initial Load and Dashboard Navigation                                    */
   /* ------------------------------------------------------------------------ */
 
   useEffect(() => {
-    const handleOffline = () => {
-      void loadDashboard(false);
+    if (!authorized || !userId || !businessId) {
+      setLoading(false);
+
+      return;
+    }
+
+    const onDashboard = pathname?.replace(/\/$/, "") === "/dashboard";
+
+    if (snapshot?.scope !== scope || onDashboard) {
+      void refresh(true);
+    }
+
+    // Snapshot changes must not trigger another API request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname, refresh, scope, userId, businessId, authorized]);
+
+  /* ------------------------------------------------------------------------ */
+  /* Automatic Refresh Events                                                 */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const onDashboard = (): boolean =>
+      pathname?.replace(/\/$/, "") === "/dashboard";
+
+    const schedule = () => {
+      if (!authorized || !onDashboard()) {
+        return;
+      }
+
+      clearTimeout(timer);
+
+      timer = setTimeout(() => {
+        void refresh(true);
+      }, 250);
     };
 
-    const handleOnline = () => {
-      void loadDashboard(false);
+    const visible = () => {
+      if (document.visibilityState === "visible") {
+        schedule();
+      }
     };
 
-    window.addEventListener("offline", handleOffline);
+    window.addEventListener(DASHBOARD_DATA_CHANGED, schedule);
 
-    window.addEventListener("online", handleOnline);
+    window.addEventListener("online", schedule);
+
+    document.addEventListener("visibilitychange", visible);
 
     return () => {
-      window.removeEventListener("offline", handleOffline);
+      clearTimeout(timer);
 
-      window.removeEventListener("online", handleOnline);
+      window.removeEventListener(DASHBOARD_DATA_CHANGED, schedule);
+
+      window.removeEventListener("online", schedule);
+
+      document.removeEventListener("visibilitychange", visible);
     };
-  }, [loadDashboard]);
+  }, [pathname, refresh, authorized]);
 
   /* ------------------------------------------------------------------------ */
-  /* Refresh                                                                  */
+  /* Manual Refresh                                                           */
   /* ------------------------------------------------------------------------ */
 
-  const refresh = useCallback(() => loadDashboard(false), [loadDashboard]);
+  const manualRefresh = useCallback(() => refresh(true), [refresh]);
+
+  /* ------------------------------------------------------------------------ */
+  /* Verified Workspace Snapshot                                              */
+  /* ------------------------------------------------------------------------ */
+
+  const verified = authorized && snapshot?.scope === scope ? snapshot : null;
 
   /* ------------------------------------------------------------------------ */
   /* Return                                                                   */
   /* ------------------------------------------------------------------------ */
 
   return {
-    dashboard,
+    dashboard: verified?.data ?? null,
 
-    loading,
+    loading: authorized && loading && !verified,
+
+    refreshing: authorized && refreshing,
 
     error,
 
     isOffline,
 
-    refresh,
+    updatedAt: verified?.updatedAt ?? null,
+
+    refresh: manualRefresh,
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
+import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -62,6 +63,8 @@ export default function PaymentPage() {
   const [successOpen, setSuccessOpen] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const submitting = useRef(false);
+  const committed = useRef(false);
 
   const [createdSale, setCreatedSale] = useState<Sale | null>(null);
 
@@ -83,9 +86,10 @@ export default function PaymentPage() {
   /* Create Sale                                                            */
   /* ---------------------------------------------------------------------- */
   async function handlePaymentSuccess(receivedAmount: number) {
-    if (loading) return;
+    if (loading || submitting.current || committed.current) return;
 
     try {
+      submitting.current = true;
       setLoading(true);
 
       if (items.length === 0) {
@@ -190,45 +194,50 @@ export default function PaymentPage() {
         paidAmount: salePaidAmount,
       };
 
-      console.log("SALE PAYLOAD", salePayload);
-
+      if (
+        previousDueCollected > 0 &&
+        paymentMode !== "CASH" &&
+        paymentMode !== "UPI"
+      ) {
+        throw new Error("Previous dues can only be collected by Cash or UPI.");
+      }
+      if (previousDueCollected > 0 && !navigator.onLine) {
+        throw new Error(
+          "Previous due collection requires an online connection.",
+        );
+      }
       const sale = await SalesService.createSale(salePayload);
-
-      // ---------------------------------------------------------------
-      // Collect previous customer due separately
-      // ---------------------------------------------------------------
-
-      if (previousDueCollected > 0 && selectedCustomer?._id && !isCredit) {
-        if (
-          paymentMode === "CASH" ||
-          paymentMode === "UPI" ||
-          paymentMode === "CARD" ||
-          paymentMode === "BANK"
-        ) {
+      committed.current = true;
+      setCreatedSale(sale);
+      let confirmedDue = 0;
+      if (
+        previousDueCollected > 0 &&
+        selectedCustomer?._id &&
+        (paymentMode === "CASH" || paymentMode === "UPI")
+      ) {
+        try {
           await CustomerPaymentService.createDuePayment(selectedCustomer._id, {
             amount: previousDueCollected,
-
             paymentMethod: paymentMode,
-
-            referenceSale: sale._id,
-
-            referenceInvoice: sale.invoiceNo,
           });
+          confirmedDue = previousDueCollected;
+        } catch {
+          toast.error(
+            "Sale saved. Previous due collection was not confirmed. Check the customer ledger before retrying.",
+            { duration: 12000 },
+          );
         }
       }
-
-      // ---------------------------------------------------------------
-      // Success
-      // ---------------------------------------------------------------
-
-      setCreatedSale(sale);
-
-      setDueCollected(previousDueCollected);
-
+      setDueCollected(confirmedDue);
       setSuccessOpen(true);
     } catch (error) {
-      console.error("Failed to complete payment:", error);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Payment failed. Verify the ledger before retrying.",
+      );
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   }
@@ -605,14 +614,22 @@ export default function PaymentPage() {
             return;
           }
 
-          router.push(`/sales/${createdSale._id}/print`);
+          clearCart();
+          setSuccessOpen(false);
+          router.replace(
+            `/sales/print?id=${encodeURIComponent(createdSale._id)}`,
+          );
         }}
         onShare={() => {
           if (!createdSale?._id) {
             return;
           }
 
-          router.push(`/sales/${createdSale._id}/share`);
+          clearCart();
+          setSuccessOpen(false);
+          router.replace(
+            `/sales/print?id=${encodeURIComponent(createdSale._id)}`,
+          );
         }}
       />
     </>

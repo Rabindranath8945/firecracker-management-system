@@ -1,0 +1,110 @@
+{
+  "base": "Phase 18 A-K + two-file typefix",
+  "files": [
+    {
+      "path": "PHASE19-README.md",
+      "phase18Sha256": null,
+      "patchedSha256": "48ff317dd9bf312173ccce017acf87549f3adae4f71019c9def82dd86d260f13"
+    },
+    {
+      "path": "app/(protected)/layout.tsx",
+      "phase18Sha256": "c95ad7b39b47da8e08f121b93f23bcf0d997841c46326c0d367e7518292807a6",
+      "patchedSha256": "7e6b274754576251ec7ddc788a5cf79e60abae5338b1cbe75384ea0ed2f4a319"
+    },
+    {
+      "path": "app/(protected)/settings/offline/page.tsx",
+      "phase18Sha256": null,
+      "patchedSha256": "f8e82772c2ab8d164c0de3399be999d46dd7f9f24a69ae22710dd1232211b969"
+    },
+    {
+      "path": "features/onboarding/hooks/useBootstrap.ts",
+      "phase18Sha256": "46f656211aa1396bbfb52cc183fd301d6c4016e2a0c4adecb0d64ff8bf42ac25",
+      "patchedSha256": "d929bdca09f7bda8aaee0f4ebd6c44088bda51d74a00c09dbb6a4f2c20940007"
+    },
+    {
+      "path": "features/settings/constants/settings.constants.ts",
+      "phase18Sha256": "96ae1eda9c3fd899d4e5f36d250ef361319834537009387823c4200e670b2502",
+      "patchedSha256": "0a486b36632188808d094029775d0bf9c1ea2976325a1d7fb50ea4688b4251ea"
+    },
+    {
+      "path": "features/settings/pages/SettingsPage.tsx",
+      "phase18Sha256": "ea3db0234f6e334fdee6d152cd67a9f1180769790e366e0fa78b477c5f43305d",
+      "patchedSha256": "dd213e4a2d3621006632dc1b32e97308c9cf1499670da3005fb2c4b53e726f14"
+    },
+    {
+      "path": "features/settings/types/settings.ts",
+      "phase18Sha256": "4c68765e5e23b9bbe5b12d3858651908b0dc8e81be58dae109d80ddd3c98c7e1",
+      "patchedSha256": "c972756595761b92962c279c5331e297cfa3f8ba9365aff0437c9cb161f276a2"
+    },
+    {
+      "path": "features/sync/context/SyncContext.tsx",
+      "phase18Sha256": "45754aaa541a009730d7bd6245ef0d982234ff206180150611c06eb1f4182aa4",
+      "patchedSha256": "c4aa017d97eca43fac2accc61791adbe437c8d6065933e1bc57aaeaefb74a70b"
+    },
+    {
+      "path": "features/sync/pages/OfflineWorkspace.tsx",
+      "phase18Sha256": null,
+      "patchedSha256": "039c03a1d3912731d9a61a31af7bcc72a73a7ea8fa646216a75e526487c46c9f"
+    },
+    {
+      "path": "features/sync/services/sync.service.ts",
+      "phase18Sha256": "7501938cde3a88d5cc70b477c5b1f710e06be642031a3323560f2a0493bb8d40",
+      "patchedSha256": "7bdcd2f77028f0cd895a01ad3aba559106233b55d15c8b7cb29c82ebcea7cfb4"
+    },
+    {
+      "path": "libs/offline/api/database.ts",
+      "phase18Sha256": "692d122150fc9ce7a2f37c2fa16872d391d9c7b4318323d3e154ce2282d9542e",
+      "patchedSha256": "f7aff2dabfba6762002d22b4a8ed81de968e2b2b74c605f375eab177a859b9bf"
+    },
+    {
+      "path": "libs/offline/services/sync.service.ts",
+      "phase18Sha256": "4987e3c84a0060369b608ef52f824292b12ad177019cdd6e80089af54f9f8a0d",
+      "patchedSha256": "8449c7c11ce02d7094ecfc145d8c03ac1b39d936dfd8e203882d6d9306a2c6e6"
+    },
+    {
+      "path": "libs/offline/store/OfflineInitializer.tsx",
+      "phase18Sha256": "4c98f2f7150b4d1f05587369e4366b84825fec742773a8226c971bf1eeec9527",
+      "patchedSha256": "e8358f5b14cac2f7f16e707100a89928d9420cc3895509a6772c89e599e8fe6b"
+    },
+    {
+      "path": "libs/offline/sync/sync.manager.ts",
+      "phase18Sha256": "d9302b28174e6745d1c318b62a2802446e2c6e97226b34c62b04f1d43194b67b",
+      "patchedSha256": "9a390f9c75c94a0b8919818c7779a54c6bbb3c9177614d25d27938da23418ff0"
+    },
+    {
+      "path": "libs/offline/v2/engine.ts",
+      "phase18Sha256": null,
+      "patchedSha256": "32825c4fba42853079346a1a6792bb88a0784f12a0b386c5be359ba2fbe16d47"
+    },
+    {
+      "path": "libs/offline/v2/protocol.ts",
+      "phase18Sha256": null,
+      "patchedSha256": "7d2d65466040862ee3df4f073b8a8750a49f75bb65e0f8b41553829b81b15b88"
+    },
+    {
+      "path": "libs/offline/v2/report.ts",
+      "phase18Sha256": null,
+      "patchedSha256": "d25242402b8fa91ce84dee5f4c69287271e3910e001009c29cd3a8b93db1e5dd"
+    },
+    {
+      "path": "libs/offline/v2/schema.ts",
+      "phase18Sha256": null,
+      "patchedSha256": "2d0c6a875a723be9de69c1cdfb576b2d33f639accbc190ba734a5cd39dad77c3"
+    },
+    {
+      "path": "libs/offline/v2/store.ts",
+      "phase18Sha256": null,
+      "patchedSha256": "d756a68a152fda622ab3819a8c5a560aee88073c6c0d8cda634d72c371931995"
+    },
+    {
+      "path": "scripts/test-phase19-contract.mjs",
+      "phase18Sha256": null,
+      "patchedSha256": "071077b5a8aaff2f1715a7ab4eb83c51e4e98a517f233137ecdb8ffa53ab5043"
+    },
+    {
+      "path": "test-phase19-regression.cmd",
+      "phase18Sha256": null,
+      "patchedSha256": "c4ec27b2f5518236577e866554b9761fb742c922c7a8603a7a25e1e3ced37eba"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import {
   Bell,
+  Database,
   Building2,
   FileText,
   Hash,
@@ -75,6 +76,15 @@ export const SETTINGS_CARDS: SettingCard[] = [
     href: "/settings/notifications",
     icon: Bell,
     color: "emerald",
+  },
+  {
+    id: "offline",
+    title: "Offline Workspace",
+    description:
+      "Download and review device snapshots and synchronization requests.",
+    href: "/settings/offline",
+    icon: Database,
+    color: "blue",
   },
   {
     id: "about",

@@ -7,9 +7,9 @@ export function useProductFilters() {
 
   const [category, setCategory] = useState("ALL");
 
-  const [stockFilter, setStockFilter] = useState("All");
+  const [stockFilter, setStockFilter] = useState("ALL");
 
-  const [sortBy, setSortBy] = useState("A-Z");
+  const [sortBy, setSortBy] = useState("NAME_ASC");
 
   return {
     search,

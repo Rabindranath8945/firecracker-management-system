@@ -1,5 +1,7 @@
 "use client";
 
+import { saveOrSharePdf } from "@/lib/report-files";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import AmountText from "@/features/shared/ui/data-display/AmountText";
@@ -193,20 +195,7 @@ export default function SupplierReportPage() {
         throw new Error("Invalid PDF response.");
       }
 
-      const url = window.URL.createObjectURL(blob);
-
-      const link = document.createElement("a");
-
-      link.href = url;
-      link.download = "supplier-report.pdf";
-
-      document.body.appendChild(link);
-
-      link.click();
-
-      link.remove();
-
-      window.URL.revokeObjectURL(url);
+      await saveOrSharePdf(blob, "supplier-report.pdf");
     } catch (err) {
       console.error("Failed to export supplier report:", err);
 

@@ -62,7 +62,10 @@ export const useAuthStore = create<AuthStore>((set) => ({
           try {
             const previousUser = JSON.parse(storedUser) as User;
 
-            if (previousUser.id !== user.id) {
+            if (
+              previousUser.id !== user.id ||
+              previousUser.currentBusiness !== user.currentBusiness
+            ) {
               clearOfflineSession();
 
               localStorage.removeItem("erp_dashboard_cache");
@@ -104,9 +107,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
       accessToken,
 
       isAuthenticated: Boolean(
-        state.isAuthenticated &&
-        state.user?.isActive &&
-        (accessToken || state.refreshToken),
+        state.user?.isActive && (accessToken || state.refreshToken),
       ),
     }));
   },
@@ -128,9 +129,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
       refreshToken,
 
       isAuthenticated: Boolean(
-        state.isAuthenticated &&
-        state.user?.isActive &&
-        (state.accessToken || refreshToken),
+        state.user?.isActive && (state.accessToken || refreshToken),
       ),
     }));
   },

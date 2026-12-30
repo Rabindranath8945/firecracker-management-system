@@ -1,5 +1,7 @@
 "use client";
 
+import { saveOrSharePdf } from "@/lib/report-files";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import AmountText from "@/features/shared/ui/data-display/AmountText";
@@ -230,21 +232,9 @@ export default function PurchaseReportPage() {
 
       const blob = await reportService.exportPurchasePdf(from, to);
 
-      const url = URL.createObjectURL(blob);
-
-      const link = document.createElement("a");
-
-      link.href = url;
-      link.download = "purchase-report.pdf";
-
-      document.body.appendChild(link);
-
-      link.click();
-
-      link.remove();
-
-      URL.revokeObjectURL(url);
+      await saveOrSharePdf(blob, "purchase-report.pdf");
     } catch (error) {
+      window.alert("Report export did not complete. Please try again.");
       console.error("Failed to export purchase report:", error);
     } finally {
       setExporting(false);

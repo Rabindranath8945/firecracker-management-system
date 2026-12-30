@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  taxonomyOfflineMode,
+  saveTaxonomyDraft,
+} from "@/libs/offline/v2/taxonomy-client";
+import { toast } from "sonner";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -46,8 +52,20 @@ export default function AddSubCategoryPage() {
       const payload: CreateSubCategoryDto = {
         name,
         category: categoryId,
+        ...(values.description !== undefined
+          ? { description: values.description }
+          : {}),
+        isActive: values.isActive ?? true,
       };
 
+      if (taxonomyOfflineMode()) {
+        await saveTaxonomyDraft("SUB_CATEGORY", "CREATE", { ...payload });
+        toast.success(
+          "Draft saved locally. Review and synchronize after reconnecting.",
+        );
+        router.push("/categories");
+        return;
+      }
       const created = await SubCategoryService.create(payload);
 
       console.log("Sub category created:", created);
@@ -55,6 +73,7 @@ export default function AddSubCategoryPage() {
       setCreatedSubCategory(payload);
       setSuccessOpen(true);
     } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Operation failed.");
       console.error("Failed to create sub category:", error);
     }
   }

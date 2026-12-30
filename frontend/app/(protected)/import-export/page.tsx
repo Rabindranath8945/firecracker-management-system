@@ -46,7 +46,7 @@ const MODULES: ModuleConfig[] = [
     label: "Sales",
     description: "Import or export sales transaction data.",
     icon: ShoppingCart,
-    importEnabled: true,
+    importEnabled: false,
     exportEnabled: true,
   },
   {
@@ -54,7 +54,7 @@ const MODULES: ModuleConfig[] = [
     label: "Purchases",
     description: "Import or export purchase transaction data.",
     icon: Truck,
-    importEnabled: true,
+    importEnabled: false,
     exportEnabled: true,
   },
 ];
@@ -270,7 +270,7 @@ export default function ImportExportPage() {
                     fileInputRefs.current[module.entity] = element;
                   }}
                   type="file"
-                  accept=".xlsx,.xls,.csv"
+                  accept=".xlsx"
                   className="hidden"
                   onChange={(event) => {
                     const file = event.target.files?.[0];

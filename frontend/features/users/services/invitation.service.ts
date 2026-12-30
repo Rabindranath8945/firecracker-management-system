@@ -14,6 +14,12 @@ interface ApiResponse<T> {
   data: T;
 }
 
+function normalizeInvitation(value: Invitation & { _id?: string }): Invitation {
+  const id = value.id || value._id;
+  if (!id) throw new Error("Invalid invitation response.");
+  return { ...value, id };
+}
+
 class InvitationService {
   /* -------------------------------------------------------------------------- */
   /*                              Create Invitation                             */
@@ -37,7 +43,7 @@ class InvitationService {
   async getLatest(): Promise<Invitation[]> {
     const response = await api.get<ApiResponse<Invitation[]>>("/invitations");
 
-    return response.data.data;
+    return response.data.data.map(normalizeInvitation);
   }
 
   /* -------------------------------------------------------------------------- */
@@ -49,7 +55,7 @@ class InvitationService {
       "/invitations/pending",
     );
 
-    return response.data.data;
+    return response.data.data.map(normalizeInvitation);
   }
 
   /* -------------------------------------------------------------------------- */
@@ -61,7 +67,7 @@ class InvitationService {
       `/invitations/${id}`,
     );
 
-    return response.data.data;
+    return normalizeInvitation(response.data.data);
   }
 
   /* -------------------------------------------------------------------------- */
@@ -81,9 +87,10 @@ class InvitationService {
   /*                              Request Join                                   */
   /* -------------------------------------------------------------------------- */
 
-  async requestJoin(invitationId: string): Promise<Invitation> {
+  async requestJoin(invitationId: string, token: string): Promise<Invitation> {
     const response = await api.post<ApiResponse<Invitation>>(
       `/invitations/${invitationId}/request-join`,
+      { token },
     );
 
     return response.data.data;

@@ -13,7 +13,8 @@ export type SettingCategory =
   | "backup"
   | "preferences"
   | "notifications"
-  | "about";
+  | "about"
+  | "offline";
 
 export type SettingAvailability = "available" | "coming-soon" | "unavailable";
 

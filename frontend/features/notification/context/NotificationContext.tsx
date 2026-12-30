@@ -1,270 +1,112 @@
 "use client";
-
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
-
+import { useAuthStore } from "@/features/auth/store/auth.store";
 import notificationService from "../services/notification.service";
-
 import type { Notification } from "../types/notification.types";
-
-interface NotificationContextValue {
+interface Value {
   notifications: Notification[];
-
   unreadCount: number;
-
   loading: boolean;
-
   error: string | null;
-
   refresh: () => Promise<void>;
-
   markAsRead: (id: string) => Promise<void>;
-
   markAllAsRead: () => Promise<void>;
-
   deleteNotification: (id: string) => Promise<void>;
 }
-
-const NotificationContext = createContext<NotificationContextValue | undefined>(
-  undefined,
-);
-
-const CACHE_KEY = "erp_notifications_cache";
-
-const MAX_NOTIFICATIONS = 20;
-
-function getCachedNotifications(): Notification[] {
-  if (typeof window === "undefined") {
-    return [];
-  }
-
-  try {
-    const cached = localStorage.getItem(CACHE_KEY);
-
-    if (!cached) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(cached);
-
-    return Array.isArray(parsed) ? (parsed as Notification[]) : [];
-  } catch (error) {
-    console.error("Failed to read notification cache:", error);
-
-    return [];
-  }
-}
-
-function saveNotifications(notifications: Notification[]) {
-  try {
-    localStorage.setItem(
-      CACHE_KEY,
-      JSON.stringify(notifications.slice(0, MAX_NOTIFICATIONS)),
-    );
-  } catch (error) {
-    console.error("Failed to save notification cache:", error);
-  }
-}
-
+const Context = createContext<Value | undefined>(undefined);
+const identity = () => {
+  const u = useAuthStore.getState().user;
+  return u ? JSON.stringify([u.id, u.currentBusiness]) : "";
+};
 export function NotificationProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [notifications, setNotifications] = useState<Notification[]>(
-    getCachedNotifications,
-  );
-
-  const [unreadCount, setUnreadCount] = useState(
-    () =>
-      getCachedNotifications().filter((notification) => !notification.read)
-        .length,
-  );
-
-  const [loading, setLoading] = useState(false);
-
-  const [error, setError] = useState<string | null>(null);
-
-  /* ---------------------------------------------------------------------- */
-  /* Refresh                                                                */
-  /* ---------------------------------------------------------------------- */
-
+  const user = useAuthStore((s) => s.user);
+  const key = user ? JSON.stringify([user.id, user.currentBusiness]) : "";
+  const [snapshot, setSnapshot] = useState<{
+    key: string;
+    rows: Notification[];
+    count: number;
+  }>({ key: "", rows: [], count: 0 });
+  const [loading, setLoading] = useState(false),
+    [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
   const refresh = useCallback(async () => {
+    const request = ++generation.current;
+    if (!key) {
+      setSnapshot({ key: "", rows: [], count: 0 });
+      return;
+    }
+    const current = () => identity() === key && generation.current === request;
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
-
-      const latest = await notificationService.getLatest(20);
-
-      setNotifications(latest);
-
-      saveNotifications(latest);
-
-      setUnreadCount(
-        latest.filter((notification) => !notification.read).length,
-      );
-    } catch (error) {
-      console.error("Failed to load notifications:", error);
-
-      setError("Failed to load notifications.");
-
-      /*
-       * Keep cached notifications when offline/API fails.
-       */
-      const cached = getCachedNotifications();
-
-      setNotifications(cached);
-
-      setUnreadCount(
-        cached.filter((notification) => !notification.read).length,
-      );
+      const [rows, count] = await Promise.all([
+        notificationService.getLatest(20),
+        notificationService.getUnreadCount(),
+      ]);
+      if (current()) setSnapshot({ key, rows, count });
+    } catch {
+      if (current()) {
+        setSnapshot({ key, rows: [], count: 0 });
+        setError("Unable to load notifications.");
+      }
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, []);
-
-  /* ---------------------------------------------------------------------- */
-  /* Mark read                                                              */
-  /* ---------------------------------------------------------------------- */
-
-  const markAsRead = useCallback(async (id: string) => {
-    setNotifications((current) => {
-      const next = current.map((notification) =>
-        notification._id === id
-          ? {
-              ...notification,
-              read: true,
-            }
-          : notification,
-      );
-
-      saveNotifications(next);
-
-      return next;
-    });
-
-    setUnreadCount((current) => Math.max(current - 1, 0));
-
-    if (!navigator.onLine) {
-      return;
-    }
-
-    try {
-      await notificationService.markRead(id);
-    } catch (error) {
-      console.error("Failed to mark notification as read:", error);
-    }
-  }, []);
-
-  /* ---------------------------------------------------------------------- */
-  /* Mark all read                                                          */
-  /* ---------------------------------------------------------------------- */
-
-  const markAllAsRead = useCallback(async () => {
-    setNotifications((current) => {
-      const next = current.map((notification) => ({
-        ...notification,
-        read: true,
-      }));
-
-      saveNotifications(next);
-
-      return next;
-    });
-
-    setUnreadCount(0);
-
-    if (!navigator.onLine) {
-      return;
-    }
-
-    try {
-      await notificationService.markAllRead();
-    } catch (error) {
-      console.error("Failed to mark all notifications as read:", error);
-    }
-  }, []);
-
-  /* ---------------------------------------------------------------------- */
-  /* Delete                                                                 */
-  /* ---------------------------------------------------------------------- */
-
-  const deleteNotification = useCallback(async (id: string) => {
-    setNotifications((current) => {
-      const notification = current.find((item) => item._id === id);
-
-      const next = current.filter((item) => item._id !== id);
-
-      saveNotifications(next);
-
-      if (notification && !notification.read) {
-        setUnreadCount((count) => Math.max(count - 1, 0));
-      }
-
-      return next;
-    });
-
-    /*
-     * Individual notification deletion is currently local-only.
-     *
-     * The backend does not currently provide:
-     *
-     * DELETE /notifications/:id
-     *
-     * Therefore we intentionally do not call an API here.
-     */
-  }, []);
-
-  /* ---------------------------------------------------------------------- */
-  /* Initial load                                                           */
-  /* ---------------------------------------------------------------------- */
-
+  }, [key]);
   useEffect(() => {
+    localStorage.removeItem("erp_notifications_cache");
     void refresh();
-  }, [refresh]);
-
-  /* ---------------------------------------------------------------------- */
-  /* Online / Offline                                                       */
-  /* ---------------------------------------------------------------------- */
-
-  useEffect(() => {
-    function handleOnline() {
-      void refresh();
-    }
-
-    window.addEventListener("online", handleOnline);
-
-    return () => {
-      window.removeEventListener("online", handleOnline);
-    };
-  }, [refresh]);
-
-  /* ---------------------------------------------------------------------- */
-  /* Automatic refresh                                                      */
-  /* ---------------------------------------------------------------------- */
-
-  useEffect(() => {
     const interval = window.setInterval(() => {
-      if (navigator.onLine) {
-        void refresh();
-      }
-    }, 30_000);
-
+      if (navigator.onLine) void refresh();
+    }, 30000);
+    window.addEventListener("online", refresh);
     return () => {
+      generation.current++;
       window.clearInterval(interval);
+      window.removeEventListener("online", refresh);
     };
   }, [refresh]);
-
+  const markAsRead = useCallback(
+    async (id: string) => {
+      try {
+        if (identity() !== key || !key) return;
+        await notificationService.markRead(id);
+        if (identity() === key) await refresh();
+      } catch {
+        if (identity() === key)
+          setError("Unable to mark notification as read.");
+      }
+    },
+    [key, refresh],
+  );
+  const markAllAsRead = useCallback(async () => {
+    try {
+      if (identity() !== key || !key) return;
+      await notificationService.markAllRead();
+      if (identity() === key) await refresh();
+    } catch {
+      if (identity() === key) setError("Unable to mark notifications as read.");
+    }
+  }, [key, refresh]);
+  const deleteNotification = useCallback(async (_id: string) => {
+    setError("Individual notification deletion is not supported.");
+  }, []);
   return (
-    <NotificationContext.Provider
+    <Context.Provider
       value={{
-        notifications,
-        unreadCount,
+        notifications: snapshot.key === key ? snapshot.rows : [],
+        unreadCount: snapshot.key === key ? snapshot.count : 0,
         loading,
         error,
         refresh,
@@ -274,22 +116,11 @@ export function NotificationProvider({
       }}
     >
       {children}
-    </NotificationContext.Provider>
+    </Context.Provider>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* Hook                                                                       */
-/* -------------------------------------------------------------------------- */
-
 export function useNotifications() {
-  const context = useContext(NotificationContext);
-
-  if (!context) {
-    throw new Error(
-      "useNotifications must be used inside NotificationProvider.",
-    );
-  }
-
+  const context = useContext(Context);
+  if (!context) throw new Error("NotificationProvider required.");
   return context;
 }

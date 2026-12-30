@@ -1,0 +1,260 @@
+{
+  "baseFrontendCommit": "770456f19b560437c6b5e936ed996649736fb422",
+  "files": [
+    {
+      "path": "app/(protected)/expenses/edit/page.tsx",
+      "originalSha256": "0f7e40ba04dd83a9eff033b4bd4a5d7bc78f95c71114a0cbe7c9ca69d5d0cc6e",
+      "patchedSha256": "2e506e5eb783a90497c61062a4e5cc840eded291c60c13e0a3da5f4f23dfa2f0"
+    },
+    {
+      "path": "app/(protected)/expenses/new/page.tsx",
+      "originalSha256": "8b1ed5ea4c0650e0b005e4f083af034fe6df3af853ec30a98c22255dbfbc4ae6",
+      "patchedSha256": "dfea50059b7a6cef469e1376fb4369cdca6a78a706f1a53ff31f22505328ef66"
+    },
+    {
+      "path": "app/(protected)/expenses/page.tsx",
+      "originalSha256": "aab5d06c4ccd9b555faea78bd6b0d980fb5ef273b7586053fdb1c22aaad67b17",
+      "patchedSha256": "b59e6758de531efdf1b544a9c9048b84f3ec93817b2690e294a57ede744ac3a5"
+    },
+    {
+      "path": "app/(protected)/import-export/page.tsx",
+      "originalSha256": "12a89595fa66e217a65f1c539a7bfb137e69646cc89f2f1d982e596d9baeeffb",
+      "patchedSha256": "d218f55ec91294c834f2672cf213e4200852a85528529468c64c14bd95c5139f"
+    },
+    {
+      "path": "features/auth/api/auth.api.ts",
+      "originalSha256": "7a4b6e357f76d4dde905840f3cc753eb05ad694a06eafb5818b1c547a1406df3",
+      "patchedSha256": "14e0800e9208efcc858aed9845409930a295d25e1f265c096f69a2f3495d5cdb"
+    },
+    {
+      "path": "features/auth/services/auth.service.ts",
+      "originalSha256": "e3c1c552369c6bab498fcf0104c9df2cd47a15d3093307e5f45bd0fd287ba31d",
+      "patchedSha256": "4431dc99b657c3e4403b74edbb1348fec706a3e3e85f920c80fe9a3972f73fdb"
+    },
+    {
+      "path": "features/auth/store/auth.store.ts",
+      "originalSha256": "ef9a7bf7d97f88311823bc96287b555f5a16ccba3121dc454b6bf64901007e0c",
+      "patchedSha256": "7b310db9ce6ee5587157cc40a9c4e7245336ba7bffb39f49588de312982c0e38"
+    },
+    {
+      "path": "features/business/hooks/useSwitchBusiness.ts",
+      "originalSha256": "a06515f0f901bf611f17e95951989df5b638413258189f247f8f79b2909536c3",
+      "patchedSha256": "7ba07ef59a1c51afb112aae5abe2b4db1a436da609982632e260aba8cdfcf52a"
+    },
+    {
+      "path": "features/categories/category/services/category.service.ts",
+      "originalSha256": "df8ad056ac6565ea5f924ffde281ba72d94e41801a3bf21da769cb76ec104ee7",
+      "patchedSha256": "07077a03273f8c7c0870051326b7da9c3083476f5457e94148150dd1abcca5c3"
+    },
+    {
+      "path": "features/categories/sub-category/services/sub-category.service.ts",
+      "originalSha256": "621dda6c62a1c347d7af2c18c863fba688ea4b47d654e474937026e8d67958ed",
+      "patchedSha256": "ae975e60e27a89c07c0067ec390adf20bc024355adb608f9fd8e2e20fd0c33d6"
+    },
+    {
+      "path": "features/customers/services/customer-payment.service.ts",
+      "originalSha256": "2f71c1d1fe16404268dd6cc190d3bca30f0e77404600330a3f8cea2071530152",
+      "patchedSha256": "66d23f317f6c9ae002a2929f867255439fb3aa0189bf545f49fedfb177bb8d9e"
+    },
+    {
+      "path": "features/customers/services/customer.service.ts",
+      "originalSha256": "204aa7e1e412ea93f0d3cd913b128d43e06b797b232f1cdea5adf4c5798368bb",
+      "patchedSha256": "53fcd14fe4cd74c6e3730cc8c467fe4b07db355dde067aac1d5bd7324f441fac"
+    },
+    {
+      "path": "features/expenses/components/ExpenseForm.tsx",
+      "originalSha256": "aeff92545f8d0d2542f8594e4ab95f1437d5b21129bd81d1a5979ed3e1d5dbc0",
+      "patchedSha256": "f58e71bceb102800e598fb36534f4130466fa89820370c546d9dba9d182696ec"
+    },
+    {
+      "path": "features/expenses/components/ExpenseStats.tsx",
+      "originalSha256": "6e7a447e6b5423b3540c019651db629d309758d5fe48f745b2a3acd53ced9959",
+      "patchedSha256": "e0920774b7e75b45a1dd8917defe031c16559c6c6b306813c231167a0e4b3e54"
+    },
+    {
+      "path": "features/expenses/components/ExpenseTable.tsx",
+      "originalSha256": "095ef3884b950748da0285a74a5cc5d67d134aa457f7ce4212b99cb9b13f9ceb",
+      "patchedSha256": "a1620b8e9f633f479c3dc4921404e29cff39520441e1fcb80d324831aabfe852"
+    },
+    {
+      "path": "features/expenses/components/ExpenseTableFilter.tsx",
+      "originalSha256": "433426e2e5879e917caa1214765e2a6c5e967e894e7b0e628fd63e69e5a2f78c",
+      "patchedSha256": "2bd2aafb817737be2931e966763fd73c7c11e5a984e77592c5ed181c058dd907"
+    },
+    {
+      "path": "features/expenses/pages/AddExpensePage.tsx",
+      "originalSha256": "915e73a9b36ca19360d5754cfb84493f23320cbb4477c2412c33e370ce518c10",
+      "patchedSha256": "63198ddbc620d70301afb18ab0db93431dff3ca6bf99ecd26f1431653b8e8d81"
+    },
+    {
+      "path": "features/expenses/pages/EditExpensePage.tsx",
+      "originalSha256": "b4ebe839fa8cefa80164d736169f55788e4f94a64ad5732f6c7f16d3a8faf7b1",
+      "patchedSha256": "615640a6bbdd478fabcbd3723561fcbe926d60b426fd214e4588614458ecacfa"
+    },
+    {
+      "path": "features/expenses/pages/ExpensesPage.tsx",
+      "originalSha256": "cd48a373f6dd15d426b015a1944c71dbbfe294c7749dce2c69b06e2e23e7a0c2",
+      "patchedSha256": "f5f2dc99e3d71d33e1f312eb0e5fd0468c8abea7c22f4490f67a9b681873c14b"
+    },
+    {
+      "path": "features/expenses/services/expense.service.ts",
+      "originalSha256": "882e812f969a9f4893ebc64cede7450ace2e0a752280e2eaef04950dd77f9908",
+      "patchedSha256": "ee5c660c32c3c102330d404de17454bee7a2db53a43e3fbffe2c7c26330e14a7"
+    },
+    {
+      "path": "features/expenses/types/expense.ts",
+      "originalSha256": "832d613b542d3772dc07ccccbdca7058ed897e91a39570f8dbe5261801a92bc4",
+      "patchedSha256": "bf43c2a9473e15f32163449bd98f9f973a14b18d011171602ae328c542baf433"
+    },
+    {
+      "path": "features/import-export/api/importExport.api.ts",
+      "originalSha256": "a11ec6de9d9ecc720bec4f9a810f9c048e72f6dac9df44cfe557579b1e7705f2",
+      "patchedSha256": "02d868724a916c20996dbaf49c7d42bbc379982bc1968d77aa49aa536e2ae2f1"
+    },
+    {
+      "path": "features/import-export/services/import-export.service.ts",
+      "originalSha256": "4e1a40182862b673451dc1854d06d6e66290f9f467d777d0728889b1e2b9c4b9",
+      "patchedSha256": "40310c205e5ed9871c86bae1fc648dbebde13545a13d3ff875f7474893a3bd87"
+    },
+    {
+      "path": "features/join-request/api/join-request.api.ts",
+      "originalSha256": "a4a2a9f552d2cd411aba82cb0cbd6b1f754cf5c9d20d5a9da41de3c122a30091",
+      "patchedSha256": "260a6fb380f2f4439a7eb056eadbd25c47b6864804ed5eb187e8ec3a47153eeb"
+    },
+    {
+      "path": "features/notification/api/notification.api.ts",
+      "originalSha256": "21b2627e8ce74183ee691bae4e895af727692b77fea903504646222556660201",
+      "patchedSha256": "c29eabd123b01faa2c6675d5a4c35e72de10f4bf6ac03113a314b6fee5265d09"
+    },
+    {
+      "path": "features/notification/context/NotificationContext.tsx",
+      "originalSha256": "4cfa08499ca40896cd34baec78f4c13b8cdd636db527d52663b8d3c68f0628af",
+      "patchedSha256": "99ba2ffdbdc5754b2bf58a381f5e49ab3581afa875a4db88f1ac85963ed2d61f"
+    },
+    {
+      "path": "features/products/hooks/useProductFilters.ts",
+      "originalSha256": "d76aa899dd253be83546c9027c70002a79c4b4e05bd4e7df8cbc4adea6ea833d",
+      "patchedSha256": "e57dd3bad5941acf03005695ce231b69aa2e8713adbc1fdce39f31d2907806a4"
+    },
+    {
+      "path": "features/products/services/product.service.ts",
+      "originalSha256": "25e74e1615134736bc84703632c6cd22850969bc5bd35e6f31b03a675c354377",
+      "patchedSha256": "de7e3eeeafa178f20ad0d2201670766ca359e32e3ef3716f2262d3678f42c09b"
+    },
+    {
+      "path": "features/purchases/service/purchase.service.ts",
+      "originalSha256": "9a930d8baecb5aa9c95cb591eccbd8452b1e9baaefd9350e09839362a0d84609",
+      "patchedSha256": "b9600db2127f26431c532df132b2909bd1405079be0613f1dba79e9de792b435"
+    },
+    {
+      "path": "features/reports/services/report.service.ts",
+      "originalSha256": "d371ccd47792f4428b58dbc2ea4cb7e9572386587b6668ba40bdf68a03632a24",
+      "patchedSha256": "a76f8fcdcb0f2e498a724dab57245c2e50db30c94a023351b19be8a949a97be6"
+    },
+    {
+      "path": "features/sales/pages/PaymentPage.tsx",
+      "originalSha256": "8bdaa25461782244152ccd725a505be1806e28435891bd7362cbfc3bb716ebaf",
+      "patchedSha256": "0da9f40b655ae4b88e26b9d3823f987cb4fa89218b19b8964a3bdfa698b96d00"
+    },
+    {
+      "path": "features/sales/services/sales.service.ts",
+      "originalSha256": "df9c87edfd5c278cbc974d7d02f52c0f0b14aa7bbb1f18d4668ba69b3a4a8327",
+      "patchedSha256": "fbf2739cc56d24cf6ec6ee3e7922da7a6d7ed6a9500dbc7def617c9536ffcb78"
+    },
+    {
+      "path": "features/settings/pages/BackupPage.tsx",
+      "originalSha256": "1d808d6a411e78520f9a6e58fc40f64d17a4ed4ced284dfe9c17447d2f6273a6",
+      "patchedSha256": "0086c43854afca438be7cfe20051e886ee18139b6cc9d69f9b128b690f95dfe6"
+    },
+    {
+      "path": "features/settings/pages/NotificationsPage.tsx",
+      "originalSha256": "78bddd71244a8db63e55126f143711292484aa5f68d40f7fbf8bf1a3b45725f8",
+      "patchedSha256": "dd50244458a7f857fca1808ea89e7016188dfa8b9bd8643edb4d29dc320d3fd7"
+    },
+    {
+      "path": "features/settings/pages/SecuritySettingsPage.tsx",
+      "originalSha256": "b2e26764e32cfd171c7913539fb81a35b231f89e4d467ef682456bad5eae383f",
+      "patchedSha256": "022f345da07cf417bcfbfa49b0b5475e3230e01e6bf63032c13d68ad90198362"
+    },
+    {
+      "path": "features/settings/services/number-series-settings.service.ts",
+      "originalSha256": "05d3b20b94965b26d4d6b208983a93d69e2bc73375352e92d49e1a454ea35dd4",
+      "patchedSha256": "5a8057f4d4758cb44e9c446ff9468c744cdbbf38d6cafb2093077711f9312b0a"
+    },
+    {
+      "path": "features/settings/services/phase18-settings.service.ts",
+      "originalSha256": null,
+      "patchedSha256": "a5d0021ac0c817ed758198f99866ba1e558b19900ee8fb823d4341bcb5fd90f8"
+    },
+    {
+      "path": "features/settings/services/tax-settings.service.ts",
+      "originalSha256": "24d02b0cfaa953bb25666031f543b2fbeeabf0daa096ae86785e18e72478f703",
+      "patchedSha256": "948a20780ecddf69af15572456213c77af6fb29950511eb90fb15aaa11dc88b8"
+    },
+    {
+      "path": "features/suppliers/hook/useSuppliers.ts",
+      "originalSha256": "96793fbcc3d51db87d373af20356c7f33689b54acef4a9e3182d699e62a74ea9",
+      "patchedSha256": "defa3ed5ce1f47d67e96c579784a145722d4bb079566addfa4bfc83184a6ed4c"
+    },
+    {
+      "path": "features/suppliers/services/supplier-payment.service.ts",
+      "originalSha256": null,
+      "patchedSha256": "ea2b91b692a2329c5e7a1f8fad85d435df6009c8a8d64b4897eca633f7a54111"
+    },
+    {
+      "path": "features/suppliers/services/supplier.service.ts",
+      "originalSha256": "56d3cccab952d4881e682f8502f54287d69fcd4abc9b365943c56383b0e03f5c",
+      "patchedSha256": "2920cdb8c573579d0c722c32e4264c254a2ca3243c88ece9caf69ecd85cda188"
+    },
+    {
+      "path": "features/sync/services/sync.service.ts",
+      "originalSha256": "2265bf5dbc03a5132f74a49d21635c901adca288caabea05071bc03c8dd93db5",
+      "patchedSha256": "7501938cde3a88d5cc70b477c5b1f710e06be642031a3323560f2a0493bb8d40"
+    },
+    {
+      "path": "features/users/api/security.api.ts",
+      "originalSha256": "83aa8c7f858163917f8ac67d17af29844014d215744078415375d897a62936a5",
+      "patchedSha256": "91a9c6dc8e18052f780686e26e6190753b27cacba6dc7e8e594ac4ebc0fee46f"
+    },
+    {
+      "path": "features/users/api/user.api.ts",
+      "originalSha256": "cf1a4dbe17cca5d1d93514c387f7e86261e849f66e3b72d10701c26b3d6993a0",
+      "patchedSha256": "c7dda4e01a3149ea74c3a86a50702ac035527bb8d7b6dcfd7d51d6b0e411c38d"
+    },
+    {
+      "path": "features/users/hooks/useInvitations.ts",
+      "originalSha256": "7fb02909d0eef3b5a0fc36b65004fcffc95b6eaf586b9eb967e29283acc6d495",
+      "patchedSha256": "7716ad1edbb4c83b079e465f88b55f25d455da678dba749ac28cbc93102d3918"
+    },
+    {
+      "path": "features/users/services/invitation.service.ts",
+      "originalSha256": "ea156d66265234e2603075f650373c48d61d2966b80b835b0eda8b0562a306be",
+      "patchedSha256": "b6650d54866bf5113473a1053343b00b879615496b6576fac000e97563e5c41f"
+    },
+    {
+      "path": "features/users/services/user.service.ts",
+      "originalSha256": "58183970d074712a840a292834e2e1387683596d9c17aa2ea6ad3ec8b81a8565",
+      "patchedSha256": "dba04cdacb7345512704a54ba77c78b432f88fbb70dfc9deca7d1d21f6c2359e"
+    },
+    {
+      "path": "lib/api.ts",
+      "originalSha256": "07da73a8e350efb6a92d48c669ab1b1904ce69956ec76811789e1aee164ae281",
+      "patchedSha256": "61fdfe204ca5f0293de6a116f0e50fa1dc976fcc43590d66c6ecaf59d5d1dc69"
+    },
+    {
+      "path": "lib/phase18-cache.ts",
+      "originalSha256": null,
+      "patchedSha256": "7af5d48b1e8208d2edf9d7d3f35d51cdddfbf115cb5b942e927fe43dc12d3c88"
+    },
+    {
+      "path": "lib/phase18-pages.ts",
+      "originalSha256": null,
+      "patchedSha256": "d80a53976067e803410cb6e1eb3f31fd404727fe9d12fa5089c7d8c24e1f50e7"
+    },
+    {
+      "path": "libs/offline/sync/sync.manager.ts",
+      "originalSha256": "b1b18df66bb2bd6553cb89c7cc01f23c743296911dafd8f0a3842e56e7e8d58d",
+      "patchedSha256": "d9302b28174e6745d1c318b62a2802446e2c6e97226b34c62b04f1d43194b67b"
+    }
+  ]
+}

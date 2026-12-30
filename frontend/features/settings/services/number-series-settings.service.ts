@@ -19,7 +19,7 @@ interface SettingsResponse {
 interface UpdateNumberingResponse {
   success: boolean;
   message: string;
-  data: NumberingSettings;
+  data: { numbering: NumberingSettings };
 }
 
 class NumberSeriesSettingsService {
@@ -37,7 +37,7 @@ class NumberSeriesSettingsService {
       numbering,
     );
 
-    return response.data.data;
+    return response.data.data.numbering;
   }
 }
 

@@ -1,7 +1,4 @@
-import axios, {
-  AxiosError,
-  type InternalAxiosRequestConfig,
-} from "axios";
+import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 
 import { useAuthStore } from "@/features/auth/store/auth.store";
 
@@ -10,8 +7,7 @@ import { useAuthStore } from "@/features/auth/store/auth.store";
 /* -------------------------------------------------------------------------- */
 
 const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  "https://one-hub-erp.onrender.com/api/v1"
+  process.env.NEXT_PUBLIC_API_URL || "https://one-hub-erp.onrender.com/api/v1"
 ).replace(/\/+$/, "");
 
 const api = axios.create({
@@ -31,7 +27,7 @@ const api = axios.create({
 /* Types                                                                       */
 /* -------------------------------------------------------------------------- */
 
-interface RefreshResponse {
+export interface RefreshResponse {
   success: boolean;
 
   data: {
@@ -40,11 +36,11 @@ interface RefreshResponse {
   };
 }
 
-type RetryableRequestConfig =
-  InternalAxiosRequestConfig & {
-    _retry?: boolean;
-    _sessionRefreshToken?: string | null;
-  };
+type RetryableRequestConfig = InternalAxiosRequestConfig & {
+  _retry?: boolean;
+  _sessionRefreshToken?: string | null;
+  _workspace?: string;
+};
 
 /* -------------------------------------------------------------------------- */
 /* Request Interceptor                                                         */
@@ -54,20 +50,21 @@ api.interceptors.request.use((config) => {
   const request = config as RetryableRequestConfig;
 
   if (typeof window !== "undefined") {
+    const user = useAuthStore.getState().user;
+    request._workspace = JSON.stringify([
+      user?.id ?? null,
+      user?.currentBusiness ?? null,
+    ]);
     const token = localStorage.getItem("accessToken");
 
-    request._sessionRefreshToken =
-      localStorage.getItem("refreshToken");
+    request._sessionRefreshToken = localStorage.getItem("refreshToken");
 
     if (token) {
       request.headers.Authorization = `Bearer ${token}`;
     }
   }
 
-  if (
-    typeof FormData !== "undefined" &&
-    request.data instanceof FormData
-  ) {
+  if (typeof FormData !== "undefined" && request.data instanceof FormData) {
     delete request.headers["Content-Type"];
   }
 
@@ -87,9 +84,7 @@ let refreshState: {
 /* Refresh Authentication                                                      */
 /* -------------------------------------------------------------------------- */
 
-function refreshAccessToken(
-  refreshToken: string,
-): Promise<string> {
+export function refreshAccessToken(refreshToken: string): Promise<string> {
   if (refreshState?.token === refreshToken) {
     return refreshState.promise;
   }
@@ -112,18 +107,13 @@ function refreshAccessToken(
     .then((response) => {
       const data = response.data.data;
 
-      if (
-        !data?.accessToken ||
-        !data?.refreshToken
-      ) {
+      if (!data?.accessToken || !data?.refreshToken) {
         throw new Error("Invalid refresh response.");
       }
 
       /* Prevent restoring a session after account switching */
 
-      if (
-        localStorage.getItem("refreshToken") !== refreshToken
-      ) {
+      if (localStorage.getItem("refreshToken") !== refreshToken) {
         throw new Error("Authentication session changed.");
       }
 
@@ -154,11 +144,21 @@ function refreshAccessToken(
 /* -------------------------------------------------------------------------- */
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const config = response.config as RetryableRequestConfig;
+    const user = useAuthStore.getState().user;
+    const current = JSON.stringify([
+      user?.id ?? null,
+      user?.currentBusiness ?? null,
+    ]);
+    if (config._workspace !== undefined && config._workspace !== current) {
+      throw new Error("Business workspace changed. Discarded stale response.");
+    }
+    return response;
+  },
 
   async (error: AxiosError) => {
-    const originalRequest =
-      error.config as RetryableRequestConfig | undefined;
+    const originalRequest = error.config as RetryableRequestConfig | undefined;
 
     if (
       typeof window === "undefined" ||
@@ -172,21 +172,25 @@ api.interceptors.response.use(
     /* Do not refresh authentication endpoints */
 
     if (
-      /\/auth\/(google|refresh|logout)(\/|\?|$)/.test(
-        originalRequest.url ?? "",
-      )
+      /\/auth\/(google|refresh|logout)(\/|\?|$)/.test(originalRequest.url ?? "")
     ) {
       return Promise.reject(error);
     }
 
-    const refreshToken =
-      localStorage.getItem("refreshToken");
+    const user = useAuthStore.getState().user;
+    if (
+      originalRequest._workspace !==
+      JSON.stringify([user?.id ?? null, user?.currentBusiness ?? null])
+    ) {
+      return Promise.reject(
+        new Error("Business workspace changed. Retry the request."),
+      );
+    }
+    const refreshToken = localStorage.getItem("refreshToken");
 
     /* Prevent replaying a request under another account */
 
-    if (
-      originalRequest._sessionRefreshToken !== refreshToken
-    ) {
+    if (originalRequest._sessionRefreshToken !== refreshToken) {
       return Promise.reject(
         new Error("Authentication changed. Retry the request."),
       );
@@ -205,9 +209,7 @@ api.interceptors.response.use(
     let accessToken: string;
 
     try {
-      accessToken = await refreshAccessToken(
-        refreshToken,
-      );
+      accessToken = await refreshAccessToken(refreshToken);
     } catch (refreshError) {
       const status = axios.isAxiosError(refreshError)
         ? refreshError.response?.status
@@ -230,15 +232,17 @@ api.interceptors.response.use(
     }
 
     if (
-      localStorage.getItem("accessToken") !== accessToken
+      localStorage.getItem("accessToken") !== accessToken ||
+      originalRequest._workspace !==
+        JSON.stringify([
+          useAuthStore.getState().user?.id ?? null,
+          useAuthStore.getState().user?.currentBusiness ?? null,
+        ])
     ) {
-      return Promise.reject(
-        new Error("Authentication session changed."),
-      );
+      return Promise.reject(new Error("Authentication session changed."));
     }
 
-    originalRequest.headers.Authorization =
-      `Bearer ${accessToken}`;
+    originalRequest.headers.Authorization = `Bearer ${accessToken}`;
 
     return api(originalRequest);
   },

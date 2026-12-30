@@ -78,6 +78,9 @@ function CategoriesEditContent() {
   return (
     <EditCategoryPage
       categoryId={category.id}
+      {...(category.snapshotRevision
+        ? { snapshotRevision: category.snapshotRevision }
+        : {})}
       defaultValues={{
         name: category.name,
         description: category.description ?? "",

@@ -103,6 +103,9 @@ export default function SubCategoryEditClient() {
   return (
     <EditSubCategoryPage
       subCategoryId={subCategory._id}
+      {...(subCategory.snapshotRevision
+        ? { snapshotRevision: subCategory.snapshotRevision }
+        : {})}
       defaultValues={{
         name: subCategory.name,
         description: subCategory.description ?? "",

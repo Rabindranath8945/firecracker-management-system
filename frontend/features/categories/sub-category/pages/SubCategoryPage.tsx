@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  taxonomyOfflineMode,
+  saveTaxonomyDraft,
+} from "@/libs/offline/v2/taxonomy-client";
+import { toast } from "sonner";
+
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
@@ -57,14 +63,18 @@ export default function SubCategoryPage() {
       setLoading(true);
       setError(null);
 
-      const data = await SubCategoryService.getSubCategories();
+      const data = await SubCategoryService.getAllSubCategories();
 
-      setSubCategories(data.items);
+      setSubCategories(data);
     } catch (error) {
       console.error("Failed to load sub categories:", error);
 
       setSubCategories([]);
-      setError("Unable to load sub categories.");
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load sub categories.",
+      );
     } finally {
       setLoading(false);
     }
@@ -182,6 +192,23 @@ export default function SubCategoryPage() {
     try {
       setDeleteLoading(true);
 
+      if (taxonomyOfflineMode()) {
+        await saveTaxonomyDraft(
+          "SUB_CATEGORY",
+          "DELETE",
+          {},
+          selectedSubCategory._id,
+          selectedSubCategory.snapshotRevision,
+        );
+        toast.success(
+          "Deactivation draft saved locally. Server record remains unchanged.",
+        );
+        setDeleteOpen(false);
+        setSelectedSubCategory(null);
+        return;
+      }
+      if (selectedSubCategory.snapshotRevision)
+        throw new Error("Reconnect and reopen the list before deleting.");
       await SubCategoryService.delete(selectedSubCategory._id);
 
       setSubCategories((current) =>
@@ -191,6 +218,7 @@ export default function SubCategoryPage() {
       setDeleteOpen(false);
       setSelectedSubCategory(null);
     } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Delete failed.");
       console.error("Failed to delete sub category:", error);
     } finally {
       setDeleteLoading(false);
@@ -261,7 +289,7 @@ export default function SubCategoryPage() {
 
             <StatCard
               label="Products"
-              value={stats.products}
+              value={taxonomyOfflineMode() ? "—" : stats.products}
               description="Assigned"
               icon={<Package className="h-5 w-5" />}
               iconClass="bg-violet-50 text-violet-600"
@@ -430,12 +458,21 @@ export default function SubCategoryPage() {
         entityName={selectedSubCategory?.name ?? ""}
         loading={deleteLoading}
         onConfirm={confirmDelete}
+        draftOnly={taxonomyOfflineMode()}
       />
 
       <ProgressDialog
         open={deleteLoading}
-        title="Deleting Sub Category"
-        description="Please wait while we delete the sub category."
+        title={
+          taxonomyOfflineMode()
+            ? "Saving deactivation draft"
+            : "Deleting Sub Category"
+        }
+        description={
+          taxonomyOfflineMode()
+            ? "Saving locally; no server record is changed."
+            : "Please wait while we delete the record."
+        }
       />
     </>
   );
@@ -573,7 +610,7 @@ function SubCategoryCard({
             <span className="text-xs text-slate-500">Products</span>
 
             <span className="text-sm font-bold text-slate-800">
-              {productCount}
+              {subCategory.snapshotRevision ? "—" : productCount}
             </span>
           </div>
 
@@ -659,7 +696,7 @@ function getCategoryName(category: SubCategory["category"]): string {
   }
 
   if (typeof category === "string") {
-    return category.trim() || "Category";
+    return "Parent unavailable";
   }
 
   return "Category";
@@ -671,7 +708,7 @@ function getCategoryName(category: SubCategory["category"]): string {
 
 interface StatCardProps {
   label: string;
-  value: number;
+  value: number | string;
   description: string;
   icon: ReactNode;
   iconClass: string;

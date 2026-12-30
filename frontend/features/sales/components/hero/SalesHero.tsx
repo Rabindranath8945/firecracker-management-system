@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarDays, ReceiptText } from "lucide-react";
+import { useSalesSummary } from "../../hooks/useSalesSummary";
 
 interface SalesHeroProps {
   title?: string;
@@ -11,7 +12,9 @@ export function SalesHero({
   title = "Sales",
   description = "Manage invoices and daily sales.",
 }: SalesHeroProps) {
+  const { data, isError } = useSalesSummary();
   const today = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -50,7 +53,11 @@ export function SalesHero({
         <span className="text-muted-foreground/50">•</span>
 
         <span className="font-medium text-violet-700 dark:text-violet-300">
-          24 Orders Today
+          {isError
+            ? "Orders unavailable"
+            : data
+              ? `${data.todayOrders} Orders Today`
+              : "Loading orders…"}
         </span>
       </div>
     </section>

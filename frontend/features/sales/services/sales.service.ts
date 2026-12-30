@@ -1,3 +1,4 @@
+import { requireOnlineForm } from "@/libs/offline/v2/online-form-guard";
 import api from "@/lib/api";
 
 import {
@@ -8,8 +9,6 @@ import {
   deleteOfflineSale,
   type CreateOfflineSaleInput,
 } from "@/libs/offline/store/offline.sales";
-
-import { addToSyncQueue } from "@/libs/offline/sync/sync.queue";
 
 import type {
   Sale,
@@ -254,7 +253,7 @@ class SalesService {
 
     const response = await api.get("/sales/next-code");
 
-    return response.data.data.invoiceNumber;
+    return response.data.data.saleNo; // Sale-number preview, not a reserved invoice number.
   }
 
   /* ------------------------------------------------------------------------ */
@@ -262,112 +261,13 @@ class SalesService {
   /* ------------------------------------------------------------------------ */
 
   async createSale(data: SaleFormData): Promise<Sale> {
+    requireOnlineForm();
     /*
      * ONLINE
      */
-    if (typeof navigator === "undefined" || navigator.onLine) {
-      const response = await api.post("/sales", data);
+    const response = await api.post("/sales", data);
 
-      return response.data.data.sale;
-    }
-
-    /*
-     * OFFLINE
-     */
-    const payload = await this.buildOfflinePayload(data);
-
-    const offlineSale = await createOfflineSale(payload);
-
-    await addToSyncQueue("SALE", "CREATE", payload, offlineSale.id);
-
-    /*
-     * Convert the offline sale into the
-     * existing Sale shape expected by
-     * PaymentPage and other Sales screens.
-     */
-    return {
-      _id: offlineSale.id,
-
-      saleNo: offlineSale.saleNo,
-
-      invoiceNo: offlineSale.saleNo,
-
-      ...(offlineSale.customerId
-        ? {
-            customer: {
-              _id: offlineSale.customerId,
-              name: "Customer",
-            },
-          }
-        : {
-            customer: null,
-          }),
-
-      saleDate: offlineSale.saleDate,
-
-      items: data.items.map((item) => ({
-        product: item.product,
-
-        productCode: "",
-
-        productName: "",
-
-        unit: "",
-
-        stock: 0,
-
-        tax: 0,
-
-        quantity: item.quantity,
-
-        sellingPrice: item.price,
-
-        discount: 0,
-
-        total: item.quantity * item.price,
-
-        profit: 0,
-      })),
-
-      subtotal: offlineSale.subtotal,
-
-      discount: offlineSale.discount,
-
-      taxAmount: offlineSale.taxAmount,
-
-      grandTotal: offlineSale.grandTotal,
-
-      paidAmount: offlineSale.paidAmount,
-
-      dueAmount: offlineSale.dueAmount,
-
-      payment: {
-        method: offlineSale.paymentMethod,
-
-        cash: offlineSale.paymentMethod === "CASH" ? offlineSale.paidAmount : 0,
-
-        upi: offlineSale.paymentMethod === "UPI" ? offlineSale.paidAmount : 0,
-
-        card: offlineSale.paymentMethod === "CARD" ? offlineSale.paidAmount : 0,
-
-        bank: offlineSale.paymentMethod === "BANK" ? offlineSale.paidAmount : 0,
-
-        credit:
-          offlineSale.paymentMethod === "CREDIT" ? offlineSale.paidAmount : 0,
-      },
-
-      paymentStatus: offlineSale.paymentStatus,
-
-      ...(offlineSale.notes
-        ? {
-            notes: offlineSale.notes,
-          }
-        : {}),
-
-      createdAt: offlineSale.createdAt,
-
-      updatedAt: offlineSale.updatedAt,
-    };
+    return response.data.data.sale;
   }
 
   /* ------------------------------------------------------------------------ */
@@ -541,189 +441,14 @@ class SalesService {
   /* ------------------------------------------------------------------------ */
 
   async updateSale(id: string, data: SaleFormData): Promise<Sale> {
+    requireOnlineForm();
     /*
      * ----------------------------------------------------------------------
      * OFFLINE
      * ----------------------------------------------------------------------
      */
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      const existingSale = await getOfflineSale(id);
-
-      if (!existingSale) {
-        throw new Error("Sale not found offline.");
-      }
-
-      const offlineInput: CreateOfflineSaleInput = {
-        id,
-
-        saleNo: existingSale.saleNo,
-
-        ...(data.customer
-          ? {
-              customerId: data.customer,
-            }
-          : {}),
-
-        saleDate: existingSale.saleDate,
-
-        items: data.items.map((item) => ({
-          productId: item.product,
-
-          quantity: item.quantity,
-
-          sellingPrice: item.price,
-
-          discount: 0,
-
-          gstRate: 0,
-
-          taxAmount: 0,
-
-          subtotal: item.quantity * item.price,
-
-          total: item.quantity * item.price,
-        })),
-
-        subtotal: data.items.reduce(
-          (sum, item) => sum + item.quantity * item.price,
-          0,
-        ),
-
-        discount: data.discount,
-
-        taxAmount: 0,
-
-        grandTotal:
-          data.items.reduce(
-            (sum, item) => sum + item.quantity * item.price,
-            0,
-          ) - data.discount,
-
-        paidAmount: data.paidAmount,
-
-        dueAmount: Math.max(
-          0,
-          data.items.reduce(
-            (sum, item) => sum + item.quantity * item.price,
-            0,
-          ) -
-            data.discount -
-            data.paidAmount,
-        ),
-
-        paymentMethod: data.paymentMethod,
-
-        paymentStatus:
-          data.paidAmount <= 0
-            ? "DUE"
-            : data.paidAmount >=
-                data.items.reduce(
-                  (sum, item) => sum + item.quantity * item.price,
-                  0,
-                ) -
-                  data.discount
-              ? "PAID"
-              : "PARTIAL",
-
-        ...(data.notes
-          ? {
-              notes: data.notes,
-            }
-          : {}),
-      };
-
-      const updatedSale = await updateOfflineSale(id, offlineInput);
-
-      /*
-       * Queue the UPDATE for synchronization.
-       */
-
-      await addToSyncQueue("SALE", "UPDATE", data, id);
-
-      return {
-        _id: updatedSale.id,
-
-        saleNo: updatedSale.saleNo,
-
-        invoiceNo: updatedSale.saleNo,
-
-        customer: updatedSale.customerId
-          ? {
-              _id: updatedSale.customerId,
-              name: "Customer",
-            }
-          : null,
-
-        saleDate: updatedSale.saleDate,
-
-        items: (updatedSale.items ?? []).map((item) => ({
-          product: item.productId,
-
-          productCode: "",
-
-          productName: "",
-
-          unit: "",
-
-          stock: 0,
-
-          tax: item.gstRate,
-
-          quantity: item.quantity,
-
-          sellingPrice: item.sellingPrice,
-
-          discount: item.discount,
-
-          total: item.total,
-
-          profit: 0,
-        })),
-
-        subtotal: updatedSale.subtotal,
-
-        discount: updatedSale.discount,
-
-        taxAmount: updatedSale.taxAmount,
-
-        grandTotal: updatedSale.grandTotal,
-
-        paidAmount: updatedSale.paidAmount,
-
-        dueAmount: updatedSale.dueAmount,
-
-        payment: {
-          method: updatedSale.paymentMethod,
-
-          cash:
-            updatedSale.paymentMethod === "CASH" ? updatedSale.paidAmount : 0,
-
-          upi: updatedSale.paymentMethod === "UPI" ? updatedSale.paidAmount : 0,
-
-          card:
-            updatedSale.paymentMethod === "CARD" ? updatedSale.paidAmount : 0,
-
-          bank:
-            updatedSale.paymentMethod === "BANK" ? updatedSale.paidAmount : 0,
-
-          credit:
-            updatedSale.paymentMethod === "CREDIT" ? updatedSale.paidAmount : 0,
-        },
-
-        paymentStatus: updatedSale.paymentStatus,
-
-        ...(updatedSale.notes
-          ? {
-              notes: updatedSale.notes,
-            }
-          : {}),
-
-        createdAt: updatedSale.createdAt,
-
-        updatedAt: updatedSale.updatedAt,
-      };
-    }
+    requireOnlineForm();
 
     /*
      * ----------------------------------------------------------------------
@@ -741,6 +466,7 @@ class SalesService {
   /* ------------------------------------------------------------------------ */
 
   async deleteSale(id: string): Promise<void> {
+    requireOnlineForm();
     if (!id) {
       throw new Error("Sale ID is required.");
     }
@@ -751,40 +477,7 @@ class SalesService {
      * ----------------------------------------------------------------------
      */
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      const existingSale = await getOfflineSale(id);
-
-      if (!existingSale) {
-        throw new Error("Sale not found offline.");
-      }
-
-      /*
-       * Remove sale from SQLite.
-       *
-       * This also restores:
-       * - product stock
-       * - customer due
-       * - sale items
-       * - payments
-       */
-
-      await deleteOfflineSale(id);
-
-      /*
-       * Queue DELETE for the backend.
-       */
-
-      await addToSyncQueue(
-        "SALE",
-        "DELETE",
-        {
-          saleId: id,
-        },
-        id,
-      );
-
-      return;
-    }
+    requireOnlineForm();
 
     /*
      * ----------------------------------------------------------------------

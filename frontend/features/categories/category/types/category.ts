@@ -1,4 +1,6 @@
 export interface Category {
+  snapshotRevision?: string;
+  snapshotAt?: string;
   id: string;
   categoryCode: string;
   name: string;

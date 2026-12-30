@@ -53,6 +53,8 @@ export function useBootstrap() {
       setMessage("");
 
       const store = useAuthStore.getState();
+      store.initialize();
+      useOfflineSessionStore.getState().reset();
 
       try {
         const accessToken = localStorage.getItem("accessToken");
@@ -175,6 +177,8 @@ export function useBootstrap() {
         setStatus("error");
 
         setMessage("Unable to connect to the server. Please try again.");
+      } finally {
+        if (mounted) store.setLoading(false);
       }
     };
 

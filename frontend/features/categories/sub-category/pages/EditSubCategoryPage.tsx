@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  taxonomyOfflineMode,
+  saveTaxonomyDraft,
+} from "@/libs/offline/v2/taxonomy-client";
+import { toast } from "sonner";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -16,12 +22,14 @@ import type { CategoryFormValues } from "@/features/categories/shared/components
 
 interface EditSubCategoryPageProps {
   subCategoryId: string;
+  snapshotRevision?: string;
 
   defaultValues: Partial<CategoryFormValues>;
 }
 
 export default function EditSubCategoryPage({
   subCategoryId,
+  snapshotRevision,
   defaultValues,
 }: EditSubCategoryPageProps) {
   const router = useRouter();
@@ -54,9 +62,34 @@ export default function EditSubCategoryPage({
         throw new Error("Sub category name is required.");
       }
 
+      if (taxonomyOfflineMode()) {
+        if (categoryId !== defaultValues.categoryId)
+          throw new Error("Parent changes require an online edit.");
+        await saveTaxonomyDraft(
+          "SUB_CATEGORY",
+          "UPDATE",
+          {
+            name,
+            description: values.description ?? "",
+            isActive: values.isActive ?? true,
+          },
+          subCategoryId,
+          snapshotRevision,
+        );
+        toast.success(
+          "Draft saved locally. Review and synchronize after reconnecting.",
+        );
+        router.push("/categories");
+        return;
+      }
+      if (snapshotRevision)
+        throw new Error(
+          "Reconnect and reopen the subcategory from the server.",
+        );
       const updated = await SubCategoryService.update(subCategoryId, {
         name,
         category: categoryId,
+        description: values.description ?? "",
         isActive: values.isActive ?? true,
       });
 
@@ -66,6 +99,7 @@ export default function EditSubCategoryPage({
 
       setSuccessOpen(true);
     } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Operation failed.");
       console.error("Failed to update sub category:", error);
     } finally {
       setLoading(false);

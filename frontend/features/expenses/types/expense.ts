@@ -10,6 +10,7 @@ export interface Expense {
   date: string;
 
   title: string;
+  category?: string;
 
   description?: string;
 

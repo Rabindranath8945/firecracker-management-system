@@ -27,7 +27,7 @@ const COLORS = [
 ];
 
 export function SalesSummary() {
-  const { data, isLoading } = useSalesSummary();
+  const { data, isLoading, isError } = useSalesSummary();
 
   const summary = data;
 
@@ -82,7 +82,7 @@ export function SalesSummary() {
                   </p>
 
                   <h2 className="text-3xl font-bold tracking-tight">
-                    {isLoading ? "--" : card.value}
+                    {isLoading || isError || !summary ? "--" : card.value}
                   </h2>
                 </div>
 
