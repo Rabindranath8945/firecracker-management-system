@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 
 import ProductService from "../services/product.service";
@@ -13,7 +13,8 @@ import ProductHeroSkeleton from "../components/details/ProductHeroSkeleton";
 export default function EditProductPage() {
   const router = useRouter();
 
-  const { id } = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
+  const id = searchParams.get("id") ?? "";
 
   const {
     data: product,
